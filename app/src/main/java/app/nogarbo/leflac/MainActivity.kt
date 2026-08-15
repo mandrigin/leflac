@@ -284,6 +284,13 @@ class MainActivity : ComponentActivity() {
                             windowConfiguration.screenWidthDp >= 500 &&
                             windowConfiguration.screenHeightDp >= 300
 
+                        // Short chassis (portrait under 900dp tall, e.g. Fairphone 6 at
+                        // ~830dp): the deck compresses one grid cell per zone so the
+                        // ledger keeps a usable share of the plate. Taller units
+                        // (Nothing Phone 3 at ~1000dp+) keep the full-height faceplate.
+                        val isCompactHeight =
+                            !isLandscape && windowConfiguration.screenHeightDp < 900
+
                         // ZONE 1 — SYSTEM STRIP: nameplate, mode, rail, glyph state, time
                         SystemStrip(
                             isPocket = skin.isLcd,
@@ -301,7 +308,8 @@ class MainActivity : ComponentActivity() {
                         )
 
                         // ZONE 2 — FACEPLATE: now playing owns this plate, nothing else.
-                        // Portrait: 200dp = exactly five grid cells, seam on a grid line.
+                        // Portrait: 200dp = exactly five grid cells, seam on a grid line;
+                        // compact chassis drops to 160dp = four cells, seam still on a line.
                         // Landscape: whatever height the transport leaves it.
                         val faceplateZone: @Composable (Modifier) -> Unit = { faceModifier ->
                         Box(
@@ -314,9 +322,9 @@ class MainActivity : ComponentActivity() {
                             if (isHeadphonesConnected) {
                                 app.nogarbo.leflac.ui.components.HeadphonesIcon(
                                     modifier = Modifier
-                                        .size(if (isLandscape) 130.dp else 200.dp)
+                                        .size(if (isLandscape) 130.dp else if (isCompactHeight) 160.dp else 200.dp)
                                         .align(Alignment.TopEnd)
-                                        .offset(x = if (isLandscape) 30.dp else 50.dp, y = (-16).dp), // Offset to sit nicely in corner
+                                        .offset(x = if (isLandscape) 30.dp else if (isCompactHeight) 40.dp else 50.dp, y = (-16).dp), // Offset to sit nicely in corner
                                     color = skin.watermark // Ghost look
                                 )
                             }
@@ -328,9 +336,9 @@ class MainActivity : ComponentActivity() {
                             if (isMixPlaying) {
                                 app.nogarbo.leflac.ui.components.MixtapeIcon(
                                     modifier = Modifier
-                                        .size(if (isLandscape) 96.dp else 136.dp)
+                                        .size(if (isLandscape) 96.dp else if (isCompactHeight) 112.dp else 136.dp)
                                         .align(Alignment.CenterEnd)
-                                        .offset(x = if (isLandscape) (-48).dp else (-68).dp, y = 8.dp)
+                                        .offset(x = if (isLandscape) (-48).dp else if (isCompactHeight) (-56).dp else (-68).dp, y = 8.dp)
                                         .graphicsLayer { rotationZ = -4f },
                                     color = if (skin.isLcd) skin.accent else skin.accent.copy(alpha = 0.9f), // Accent, matching the mix_##m tag
                                     spinning = isPlaying, // reels only scroll while actually playing
@@ -583,7 +591,7 @@ class MainActivity : ComponentActivity() {
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .height(if (isLandscape) 88.dp else 120.dp)
+                                        .height(if (isLandscape || isCompactHeight) 88.dp else 120.dp)
                                         .padding(horizontal = 16.dp),
                                     contentAlignment = Alignment.Center
                                 ) {
@@ -618,12 +626,14 @@ class MainActivity : ComponentActivity() {
                                 // deck line, only the taller primary rises above it.
                                 // Portrait: 12 + 84 + 24 = 120dp — with the 120dp scrubber
                                 // the deck is six grid cells, so the ledger seam hits a line.
+                                // Compact chassis: 8 + 84 + 20 = 112dp — with the 88dp
+                                // scrubber the deck is five cells, seam still on a line.
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .padding(
-                                            top = if (isLandscape) 4.dp else 12.dp,
-                                            bottom = if (isLandscape) 12.dp else 24.dp
+                                            top = if (isLandscape) 4.dp else if (isCompactHeight) 8.dp else 12.dp,
+                                            bottom = if (isLandscape) 12.dp else if (isCompactHeight) 20.dp else 24.dp
                                         ),
                                     horizontalArrangement = Arrangement.Center,
                                     verticalAlignment = Alignment.Bottom
@@ -844,7 +854,7 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                         } else {
-                            faceplateZone(Modifier.height(200.dp))
+                            faceplateZone(Modifier.height(if (isCompactHeight) 160.dp else 200.dp))
                             transportZone()
                             ledgerStateHolder.SaveableStateProvider("library-ledger") {
                                 ledgerZone()

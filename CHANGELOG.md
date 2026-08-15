@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.4.1 — 2026-08-15 — Compact chassis fit
+
+- Added a compact portrait layout for short screens (window under 900 dp tall,
+  e.g. Fairphone 6 at ~830 dp): the faceplate drops from five grid cells to
+  four (200 dp → 160 dp), the tape-reel scrubber adopts the 88 dp landscape
+  height, and transport deck padding tightens (12+84+24 → 8+84+20), keeping
+  the ledger seam on a chassis grid line.
+- The headphones ghost and mixtape ornaments scale down to stay inside the
+  shorter faceplate.
+- Net effect: roughly 80 dp returned to the library ledger — about two more
+  visible rows on a Fairphone 6.
+- Taller portrait screens (Nothing Phone 3 class, ~1000 dp) and landscape
+  keep the exact 1.4.0 layout.
+
 ## 1.4.0 — 2026-07-19 — Training profiles, live queue, mix heat
 
 - Replaced the single flat/loud gym heuristic with activity-aware CARDIO,
