@@ -156,4 +156,99 @@ class PlaybackQueueTest {
                 .shouldClearSelection
         )
     }
+
+    private data class Song(val id: String, val artist: String = "", val durationMs: Long = 240_000L)
+
+    private fun rail(
+        shelf: List<Song>,
+        start: Song,
+        shuffle: Boolean,
+        seed: Int = 7,
+        minItems: Int = 200
+    ) = fencedRail(
+        shelf = shelf,
+        start = start,
+        shuffle = shuffle,
+        idOf = Song::id,
+        artistOf = Song::artist,
+        durationOf = Song::durationMs,
+        random = kotlin.random.Random(seed),
+        minItems = minItems
+    )
+
+    @Test
+    fun fencedOrderWalksShelfFromTappedRowAndKeepsRowsAboveForPrev() {
+        val shelf = listOf("a", "b", "c", "d").map { Song(it) }
+        val result = rail(shelf, shelf[2], shuffle = false, minItems = 8)
+
+        assertEquals(2, result.startIndex)
+        assertEquals(
+            listOf("a", "b", "c", "d", "a", "b", "c", "d"),
+            result.items.map(Song::id)
+        )
+    }
+
+    @Test
+    fun fencedRailNeverLeavesTheShelf() {
+        val shelf = (1..9).map { Song("s$it", artist = "artist${it % 3}") }
+        val allowed = shelf.map(Song::id).toSet()
+
+        listOf(false, true).forEach { shuffle ->
+            val result = rail(shelf, shelf[4], shuffle)
+            assertEquals("s5", result.items[result.startIndex].id)
+            assertEquals(emptySet<String>(), result.items.map(Song::id).toSet() - allowed)
+            assert(result.items.size >= 90) { "a short shelf must still carry a long session" }
+        }
+    }
+
+    @Test
+    fun fencedRngPlaysEveryRowOncePerLapWithoutSeamRepeats() {
+        val shelf = (1..6).map { Song("s$it", artist = "same") }
+        val result = rail(shelf, shelf[0], shuffle = true)
+
+        assertEquals(0, result.startIndex)
+        assertEquals("s1", result.items.first().id)
+        result.items.chunked(shelf.size).filter { it.size == shelf.size }.forEach { lap ->
+            assertEquals(shelf.map(Song::id).toSet(), lap.map(Song::id).toSet())
+        }
+        result.items.zipWithNext().forEach { (left, right) ->
+            assert(left.id != right.id) { "${left.id} repeated back to back" }
+        }
+    }
+
+    @Test
+    fun fencedRngSpacesArtistsWhenTheShelfAllowsIt() {
+        val shelf = listOf("x", "y", "z").flatMap { artist ->
+            (1..3).map { Song("$artist$it", artist = artist) }
+        }
+        val result = rail(shelf, shelf[0], shuffle = true)
+
+        result.items.take(shelf.size * 3).zipWithNext().forEach { (left, right) ->
+            assert(left.artist != right.artist) { "${left.id} -> ${right.id} shares an artist" }
+        }
+    }
+
+    @Test
+    fun outsideStartPlaysOnceThenTheShelfTakesOver() {
+        val shelf = listOf("a", "b").map { Song(it) }
+        val outsider = Song("album-pick")
+
+        listOf(false, true).forEach { shuffle ->
+            val result = rail(shelf, outsider, shuffle, minItems = 6)
+            assertEquals(0, result.startIndex)
+            assertEquals("album-pick", result.items.first().id)
+            assertEquals(1, result.items.count { it.id == "album-pick" })
+        }
+    }
+
+    @Test
+    fun singleRowAndEmptyShelvesStillTerminate() {
+        val only = Song("only")
+        listOf(false, true).forEach { shuffle ->
+            val single = rail(listOf(only), only, shuffle, minItems = 5)
+            assertEquals(setOf("only"), single.items.map(Song::id).toSet())
+            assert(single.items.size >= 5)
+            assertEquals(listOf(only), rail(emptyList(), only, shuffle).items)
+        }
+    }
 }

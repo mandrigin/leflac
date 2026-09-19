@@ -94,7 +94,7 @@ object PlayStatsStore {
     fun hotTrackIds(
         context: Context,
         tracks: List<AudioTrack>,
-        limit: Int = 12,
+        limit: Int = 24,
         minScore: Double = 1.5,
         now: Long = System.currentTimeMillis()
     ): List<String> {

@@ -60,6 +60,11 @@ class PlaybackViewModel(application: Application) : AndroidViewModel(application
     // WORKOUT SESSION: the generated rail stays inside one qualified mode.
     private val _workoutMode = MutableStateFlow<app.nogarbo.leflac.data.WorkoutMode?>(null)
     val workoutMode = _workoutMode.asStateFlow()
+    // SHELF SESSION: playing from a named shelf (HOT) fences the rail to the
+    // rows that shelf showed, the same way a workout fences it to a profile.
+    data class RailFence(val label: String, val mediaIds: List<String>)
+    private val _railFence = MutableStateFlow<RailFence?>(null)
+    val railFence = _railFence.asStateFlow()
     private var workoutLibraryTracks: List<app.nogarbo.leflac.data.AudioTrack> = emptyList()
     private var playSelectionJob: kotlinx.coroutines.Job? = null
     val gymMode = _workoutMode
@@ -67,12 +72,14 @@ class PlaybackViewModel(application: Application) : AndroidViewModel(application
         .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
     fun startWorkout(mode: app.nogarbo.leflac.data.WorkoutMode) {
+        _railFence.value = null
         _workoutMode.value = mode
     }
 
     fun setGymMode(on: Boolean) {
         if (!on) {
             _workoutMode.value = null
+            _railFence.value = null
             val current = workoutLibraryTracks.firstOrNull {
                 it.uri.toString() == _currentMediaId.value
             }
@@ -552,25 +559,27 @@ class PlaybackViewModel(application: Application) : AndroidViewModel(application
     /** Build potentially large smart/workout rails off-main, latest tap wins. */
     fun playTrackFromLibrary(
         libraryTracks: List<app.nogarbo.leflac.data.AudioTrack>,
-        track: app.nogarbo.leflac.data.AudioTrack
+        track: app.nogarbo.leflac.data.AudioTrack,
+        shelf: RailFence? = null
     ) {
         playSelectionJob?.cancel()
-        val requestedWorkoutMode = _workoutMode.value
+        // The shelf a track is started from owns the rail: a named shelf
+        // replaces any workout, and an ordinary start drops the last shelf.
+        if (shelf != null) _workoutMode.value = null
+        _railFence.value = shelf
         val requestedShuffle = _isShuffleEnabled.value
         playSelectionJob = viewModelScope.launch {
-            val playlist = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                if (requestedShuffle || requestedWorkoutMode != null) {
-                    generateSmartQueue(libraryTracks, track)
-                } else {
-                    playbackPool(libraryTracks, track)
+            val (playlist, startIndex) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                val fenced = fencedRailFor(libraryTracks, track)
+                when {
+                    fenced != null -> fenced.items to fenced.startIndex
+                    requestedShuffle -> generateSmartQueue(libraryTracks, track) to 0
+                    else -> playbackPool(libraryTracks, track).let { pool ->
+                        pool to pool.indexOf(track).coerceAtLeast(0)
+                    }
                 }
             }
             if (playlist.isEmpty()) return@launch
-            val startIndex = if (requestedShuffle || requestedWorkoutMode != null) {
-                0
-            } else {
-                playlist.indexOf(track).coerceAtLeast(0)
-            }
             val intent = android.content.Intent(
                 getApplication<Application>(),
                 AudioService::class.java
@@ -591,6 +600,49 @@ class PlaybackViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    /**
+     * The rail for an active workout or shelf session, or null when playback
+     * is unfenced. The visible catalog and playback share exactly this set;
+     * a small set stays small and is never inflated with arbitrary songs.
+     * Mixes are their own pool and are never fenced.
+     */
+    private fun fencedRailFor(
+        libraryTracks: List<app.nogarbo.leflac.data.AudioTrack>,
+        startTrack: app.nogarbo.leflac.data.AudioTrack
+    ): app.nogarbo.leflac.service.FencedRail<app.nogarbo.leflac.data.AudioTrack>? {
+        if (isMixTrack(startTrack)) return null
+        val shelf = fencedTracks(libraryTracks) ?: return null
+        workoutLibraryTracks = libraryTracks
+        return app.nogarbo.leflac.service.fencedRail(
+            shelf = shelf,
+            start = startTrack,
+            shuffle = _isShuffleEnabled.value,
+            idOf = { it.uri.toString() },
+            artistOf = { it.artist },
+            durationOf = { it.duration }
+        )
+    }
+
+    /** Songs inside the active workout profile or shelf, in their listed order. */
+    private fun fencedTracks(
+        libraryTracks: List<app.nogarbo.leflac.data.AudioTrack>
+    ): List<app.nogarbo.leflac.data.AudioTrack>? {
+        val songs = libraryTracks.filterNot(::isMixTrack)
+        _workoutMode.value?.let { mode ->
+            return app.nogarbo.leflac.data.workoutCandidates(
+                context = getApplication<Application>(),
+                tracks = songs,
+                mode = mode
+            ).map { it.track }
+        }
+        val fence = _railFence.value ?: return null
+        val byId = songs.associateBy { it.uri.toString() }
+        return fence.mediaIds.mapNotNull(byId::get).takeIf { it.isNotEmpty() }
+    }
+
+    private val isRailFenced: Boolean
+        get() = _workoutMode.value != null || _railFence.value != null
+
     fun generateSmartQueue(libraryTracks: List<app.nogarbo.leflac.data.AudioTrack>, startTrack: app.nogarbo.leflac.data.AudioTrack): List<app.nogarbo.leflac.data.AudioTrack> {
         // Shuffle pools never cross: a mix start shuffles among mixes only,
         // a song start shuffles among songs only.
@@ -600,47 +652,10 @@ class PlaybackViewModel(application: Application) : AndroidViewModel(application
         val now = System.currentTimeMillis()
         val ctx = getApplication<Application>()
 
-        val activeWorkout = _workoutMode.value.takeIf { it != null && !startIsMix }
-        if (activeWorkout != null) {
-            workoutLibraryTracks = libraryTracks
-            val qualified = app.nogarbo.leflac.data.workoutCandidates(
-                context = ctx,
-                tracks = pool,
-                mode = activeWorkout,
-                now = now
-            ).map { it.track }
-
-            // The visible catalog and playback share exactly this qualified
-            // set. Never inflate a small workout set with arbitrary songs.
-            val remaining = qualified
-                .filterNot { it.uri == startTrack.uri }
-                .toMutableList()
-            val cycle = mutableListOf(startTrack)
-            while (remaining.isNotEmpty()) {
-                val previousArtist = cycle.lastOrNull()?.artist
-                val nextIndex = remaining.indexOfFirst { candidate ->
-                    previousArtist.isNullOrBlank() ||
-                        !candidate.artist.equals(previousArtist, ignoreCase = true)
-                }.takeIf { it >= 0 } ?: 0
-                cycle += remaining.removeAt(nextIndex)
-            }
-
-            // Materialize enough qualified cycles for a long session. The
-            // queue remains finite and inspectable, but a one-song catalog no
-            // longer stops after one play while the v4 profile sweep runs.
-            val session = mutableListOf<app.nogarbo.leflac.data.AudioTrack>()
-            var sessionDurationMs = 0L
-            val targetDurationMs = 6L * 60L * 60L * 1_000L
-            while (session.size < 200 &&
-                (session.isEmpty() || sessionDurationMs < targetDurationMs)
-            ) {
-                for (track in cycle) {
-                    if (session.size >= 200) break
-                    session += track
-                    sessionDurationMs += track.duration.coerceAtLeast(60_000L)
-                }
-            }
-            return session
+        // A fenced rail starts at the tapped row; this future-only view keeps
+        // the start track first for callers that rebuild around the current item.
+        fencedRailFor(libraryTracks, startTrack)?.let { fenced ->
+            return fenced.items.drop(fenced.startIndex)
         }
 
         val pool2 = pool
@@ -716,7 +731,11 @@ class PlaybackViewModel(application: Application) : AndroidViewModel(application
         val currentTrackId = _currentMediaId.value
         val currentTrack = libraryTracks.find { it.uri.toString() == currentTrackId } ?: libraryTracks.firstOrNull() ?: return
         
-        if (isRng || _workoutMode.value != null) {
+        val fenced = fencedRailFor(libraryTracks, currentTrack)
+        if (fenced != null) {
+            // ORDER and RNG both stay on the shelf; only the walk changes.
+            updateQueueInternal(fenced.items, fenced.startIndex)
+        } else if (isRng) {
             // Pool selection (mixes vs songs) happens inside generateSmartQueue.
             val playlist = generateSmartQueue(libraryTracks, currentTrack)
             updateQueueInternal(playlist, 0)
@@ -928,7 +947,7 @@ class PlaybackViewModel(application: Application) : AndroidViewModel(application
             controller.seekToNextMediaItem()
             return
         }
-        if (_workoutMode.value != null) {
+        if (isRailFenced) {
             if (controller.hasNextMediaItem()) {
                 controller.seekToNextMediaItem()
             } else {
@@ -976,7 +995,7 @@ class PlaybackViewModel(application: Application) : AndroidViewModel(application
 
     fun playPreviousSequentialFile(libraryTracks: List<app.nogarbo.leflac.data.AudioTrack>) {
         val controller = mediaController ?: return
-        if (_workoutMode.value != null) {
+        if (isRailFenced) {
             if (controller.hasPreviousMediaItem()) {
                 controller.seekToPreviousMediaItem()
             } else {
@@ -1012,14 +1031,22 @@ class PlaybackViewModel(application: Application) : AndroidViewModel(application
             UpNextQueue.isMarked(controller.getMediaItemAt(immediateNext))
         ) {
             controller.seekToNextMediaItem()
-        } else if (_workoutMode.value != null) {
-            val mode = _workoutMode.value ?: return
+        } else if (_isShuffleEnabled.value) {
+            // RNG rail (fenced or not): the shuffled future is already laid
+            // out and shown in the NEXT ledger, so NEXT follows it.
+            if (controller.hasNextMediaItem()) {
+                controller.seekToNextMediaItem()
+            } else {
+                val currentTrack = libraryTracks.firstOrNull {
+                    it.uri.toString() == _currentMediaId.value
+                } ?: libraryTracks.firstOrNull() ?: return
+                updateQueueInternal(generateSmartQueue(libraryTracks, currentTrack), 0)
+                if (controller.hasNextMediaItem()) controller.seekToNextMediaItem()
+            }
+        } else if (isRailFenced && _duration.value < MIX_DURATION_THRESHOLD_MS) {
+            // ORDER rail, RNG one-shot: jump to a random row of the shelf.
             val currentId = _currentMediaId.value
-            val candidate = app.nogarbo.leflac.data.workoutCandidates(
-                context = getApplication<Application>(),
-                tracks = libraryTracks.filterNot(::isMixTrack),
-                mode = mode
-            ).map { it.track }
+            val candidate = fencedTracks(libraryTracks).orEmpty()
                 .filterNot { it.uri.toString() == currentId }
                 .randomOrNull() ?: return
             val timelineIndex = (controller.currentMediaItemIndex + 1 until controller.mediaItemCount)
@@ -1030,17 +1057,8 @@ class PlaybackViewModel(application: Application) : AndroidViewModel(application
             if (timelineIndex != null) {
                 controller.seekTo(timelineIndex, 0L)
             } else {
-                updateQueueInternal(generateSmartQueue(libraryTracks, candidate), 0)
-            }
-        } else if (_isShuffleEnabled.value) {
-            if (controller.hasNextMediaItem()) {
-                controller.seekToNextMediaItem()
-            } else {
-                val currentTrack = libraryTracks.firstOrNull {
-                    it.uri.toString() == _currentMediaId.value
-                } ?: libraryTracks.firstOrNull() ?: return
-                updateQueueInternal(generateSmartQueue(libraryTracks, currentTrack), 0)
-                if (controller.hasNextMediaItem()) controller.seekToNextMediaItem()
+                val fenced = fencedRailFor(libraryTracks, candidate) ?: return
+                updateQueueInternal(fenced.items, fenced.startIndex)
             }
         } else {
             val currentTrackId = _currentMediaId.value

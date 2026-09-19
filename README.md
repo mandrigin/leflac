@@ -147,7 +147,10 @@ without cluttering the list.
 
 Playing from a training result starts a named **workout session**: the queue
 locks to that qualified profile until you tap its `[CARDIO/WEIGHTS/GRIT/STATIC
-· END]` engraving in the system strip. Personal heat breaks close ranking ties
+· END]` engraving in the system strip. Playing from HOT (the shelf or `.hot`)
+fences the rail the same way under `[HOT · END]`, and also ends when you start
+a track from any other shelf. Inside a fence the rail latch still decides the
+walk: ORDER goes row by row from the tapped track, RNG shuffles within it. Personal heat breaks close ranking ties
 but can no longer turn an unsuitable track into a workout match.
 
 ## THE GLYPH TOY

@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -53,10 +54,10 @@ fun FieldScrubber(
     }
     LaunchedEffect(duration) {
         lastDetent = -1L
-        if (duration <= 0L) {
-            isDragging = false
-            dragProgress = 0f
-        }
+        // A drag interrupted by a track change never reports its release;
+        // drop it so the cube cannot stay frozen at a stale position.
+        isDragging = false
+        if (duration <= 0L) dragProgress = 0f
     }
 
     // Use a Box to stack the custom drawing and the invisible touch target
@@ -64,6 +65,11 @@ fun FieldScrubber(
         modifier = modifier
             .fillMaxWidth()
             .height(64.dp) // Touch target height
+            // The rail runs to within 16dp of both screen edges, inside the
+            // Back-swipe zone: keep a drag that starts on the cube near either
+            // end (every scrub early in a track) from being claimed by the
+            // system and cancelled.
+            .systemGestureExclusion()
     ) {
         // 1. VISUAL LAYER (Passive)
         val railColor = if (skin.isLcd) skin.shadeLight
@@ -323,7 +329,12 @@ fun FieldScrubber(
                 }
             },
             thumb = {}, // Hides the thumb completely
-            track = {}, // The custom Canvas is the only visible rail.
+            // The custom Canvas is the only visible rail, but the track must
+            // still occupy the plate: Material3 1.4 sizes a Slider purely from
+            // its thumb and track (requiredSizeIn overrides fillMaxWidth), so
+            // an empty track collapsed the whole touch layer to a 24x16dp
+            // spot at the centre of the rail.
+            track = { Box(modifier = Modifier.fillMaxWidth().height(64.dp)) },
             colors = androidx.compose.material3.SliderDefaults.colors(
                 thumbColor = Color.Transparent,
                 activeTrackColor = Color.Transparent,

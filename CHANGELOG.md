@@ -1,5 +1,28 @@
 # Changelog
 
+## 1.4.2 — 2026-09-19 — Shelf-fenced rail, dependable scrubber
+
+- Playing from HOT (the shelf or `.hot`) now starts a HOT session: ORDER walks
+  the shelf one row at a time from the tapped track (rows above it stay
+  reachable with PREV), RNG reshuffles the shelf every lap (NEXT follows that
+  shuffled rail, exactly as the NEXT ledger shows it), and the RNG one-shot
+  picks inside it. The system strip shows `[HOT · END]`; tapping it,
+  or starting a track from any other shelf, returns the rail to the library.
+- Workout sessions use the same fenced rail, so CARDIO/WEIGHTS/GRIT/STATIC now
+  honour the rail latch too: ORDER follows the visible ranking from the tapped
+  row, RNG shuffles inside the profile with artist spacing. A manual pick from
+  outside the profile plays once instead of rejoining every lap.
+- HOT doubled from 12 to 24 tracks (shelf, `.hot`, album flames, Android Auto).
+- Fixed the scrubber only answering touches that began on a 24×16 dp spot at
+  the centre of the rail. Material3 1.4 sizes a Slider purely from its thumb
+  and track, so the invisible touch layer (empty thumb, empty track) had
+  collapsed; drags and taps anywhere else on the rail were ignored. The touch
+  layer now fills the whole 64 dp plate, edge to edge of the rail.
+- The scrubber plate is excluded from the system Back gesture, so a drag that
+  starts on the cube near either screen edge cannot be claimed as a navigation
+  swipe, and a drag interrupted by a track change no longer leaves the cube
+  frozen.
+
 ## 1.4.1 — 2026-08-15 — Compact chassis fit
 
 - Added a compact portrait layout for short screens (window under 900 dp tall,

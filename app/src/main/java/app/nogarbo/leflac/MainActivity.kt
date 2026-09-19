@@ -266,6 +266,7 @@ class MainActivity : ComponentActivity() {
                     ) {
                         val gymOn by playbackViewModel.gymMode.collectAsState()
                         val workoutMode by playbackViewModel.workoutMode.collectAsState()
+                        val railFence by playbackViewModel.railFence.collectAsState()
                         val position by playbackViewModel.position.collectAsState()
                         val cuePoints by playbackViewModel.cuePoints.collectAsState()
                         val mixSegments = if (mixHeatSnapshot.mediaId == currentMediaId) {
@@ -300,8 +301,8 @@ class MainActivity : ComponentActivity() {
                             isShuffleEnabled = isShuffleEnabled,
                             cueIndex = if (isMixPlaying && cuePoints.isNotEmpty())
                                 cuePoints.count { it <= position } else -1,
-                            gymOn = gymOn,
-                            workoutMode = workoutMode,
+                            gymOn = gymOn || railFence != null,
+                            sessionLabel = workoutMode?.displayName ?: railFence?.label,
                             onGymEnd = { playbackViewModel.setGymMode(false) },
                             onNameplate = { rearVisible = true },
                             modifier = Modifier.fillMaxWidth()
@@ -799,6 +800,16 @@ class MainActivity : ComponentActivity() {
                                   },
                                   onUpNextRemoved = playbackViewModel::removeFromUpNext,
                                   onUpNextCleared = playbackViewModel::clearUpNext,
+                                  onShelfTrackSelected = { label, shelf, track ->
+                                       playbackViewModel.playTrackFromLibrary(
+                                           libraryViewModel.allTracks.value,
+                                           track,
+                                           app.nogarbo.leflac.ui.viewmodel.PlaybackViewModel.RailFence(
+                                               label,
+                                               shelf.map { it.uri.toString() }
+                                           )
+                                       )
+                                  },
                                   onTrackSelected = { track ->
                                        playbackViewModel.playTrackFromLibrary(
                                            libraryViewModel.allTracks.value,
@@ -959,7 +970,7 @@ fun SystemStrip(
     isShuffleEnabled: Boolean,
     cueIndex: Int, // -1 = not a mix, or no cue map yet
     gymOn: Boolean,
-    workoutMode: app.nogarbo.leflac.data.WorkoutMode? = null,
+    sessionLabel: String? = null, // workout profile or fenced shelf (HOT)
     onGymEnd: () -> Unit,
     onNameplate: () -> Unit = {},
     modifier: Modifier = Modifier
@@ -1043,7 +1054,7 @@ fun SystemStrip(
         )
         if (gymOn) {
             Text(
-                text = " · [${workoutMode?.displayName ?: "GYM"} · END]",
+                text = " · [${sessionLabel ?: "GYM"} · END]",
                 style = stripStyle,
                 fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
                 fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
@@ -1051,7 +1062,7 @@ fun SystemStrip(
                 maxLines = 1,
                 modifier = Modifier.clickable(
                     role = Role.Button,
-                    onClickLabel = "End ${workoutMode?.displayName?.lowercase() ?: "gym"} mode",
+                    onClickLabel = "End ${sessionLabel?.lowercase() ?: "gym"} mode",
                     onClick = onGymEnd
                 )
             )

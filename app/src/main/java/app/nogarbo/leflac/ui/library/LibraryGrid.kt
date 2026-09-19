@@ -108,6 +108,8 @@ fun LibraryGrid(
     onQueueBlocked: (String) -> Unit = {},
     onUpNextRemoved: (String) -> Unit = {},
     onUpNextCleared: () -> Unit = {},
+    // Playing from a named shelf (HOT) fences ORDER and RNG to its rows.
+    onShelfTrackSelected: ((label: String, shelf: List<AudioTrack>, track: AudioTrack) -> Unit)? = null,
     onTrackSelected: (AudioTrack) -> Unit
 ) {
     val skin = app.nogarbo.leflac.ui.skins.LocalFieldSkin.current
@@ -296,6 +298,15 @@ fun LibraryGrid(
             }.take(50)
         }
     }
+    fun playFromHot(track: AudioTrack) {
+        onShelfTrackSelected?.invoke("HOT", hotTracks, track) ?: onTrackSelected(track)
+    }
+
+    // `.hot` results are the HOT shelf; every other result plays unfenced.
+    fun playFromResults(track: AudioTrack) {
+        if (command == "hot") playFromHot(track) else onTrackSelected(track)
+    }
+
     val currentFolder by viewModel.currentFolder.collectAsState()
     val focusManager = LocalFocusManager.current
     var searchFocused by remember { androidx.compose.runtime.mutableStateOf(false) }
@@ -519,7 +530,7 @@ fun LibraryGrid(
                                     toggleQueueSelection(track)
                                 } else {
                                     if (isWorkoutQuery) onGymStart(activeWorkoutMode)
-                                    onTrackSelected(track)
+                                    playFromResults(track)
                                 }
                             }
                         )
@@ -589,7 +600,7 @@ fun LibraryGrid(
                                 } else {
                                     // Playing from the gym list starts a session
                                     if (isWorkoutQuery) onGymStart(activeWorkoutMode)
-                                    onTrackSelected(track)
+                                    playFromResults(track)
                                 }
                             }
                         )
@@ -639,7 +650,7 @@ fun LibraryGrid(
                                 onLongClick = { toggleQueueSelection(track) },
                                 onClick = {
                                     if (selectionActive) toggleQueueSelection(track)
-                                    else onTrackSelected(track)
+                                    else playFromHot(track)
                                 }
                             )
                         }

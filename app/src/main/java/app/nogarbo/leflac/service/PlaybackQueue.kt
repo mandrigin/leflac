@@ -256,6 +256,76 @@ internal fun firstUnmarkedFutureIndex(
     }
 }
 
+/** A shelf-fenced timeline: [items] is the physical rail, [startIndex] the tapped row. */
+internal data class FencedRail<T>(
+    val items: List<T>,
+    val startIndex: Int
+)
+
+/**
+ * Keeps both rail modes inside one shelf (HOT, a workout profile). ORDER walks
+ * the shelf exactly as listed from the tapped row, leaving the rows above it
+ * reachable with PREV; RNG reshuffles every lap, spacing artists and never
+ * repeating a track across a lap seam. Whole laps are materialized so a short
+ * shelf still carries a long session and never borrows outside songs.
+ */
+internal fun <T> fencedRail(
+    shelf: List<T>,
+    start: T,
+    shuffle: Boolean,
+    idOf: (T) -> String,
+    artistOf: (T) -> String,
+    durationOf: (T) -> Long,
+    random: kotlin.random.Random = kotlin.random.Random.Default,
+    minItems: Int = 200,
+    targetDurationMs: Long = 6L * 60L * 60L * 1_000L
+): FencedRail<T> {
+    val startId = idOf(start)
+    val members = shelf.distinctBy(idOf)
+    if (members.isEmpty()) return FencedRail(listOf(start), 0)
+    val memberIndex = members.indexOfFirst { idOf(it) == startId }
+
+    // An outside start (a manual pick during a session) plays once, then the
+    // shelf takes over; it never becomes a member of later laps.
+    val items = if (!shuffle && memberIndex >= 0) mutableListOf() else mutableListOf(start)
+    var durationMs = 0L
+    var firstLap = true
+    while (firstLap || (items.size < minItems && durationMs < targetDurationMs)) {
+        val lap = when {
+            !shuffle -> members
+            else -> {
+                val remaining = members
+                    .filterNot { firstLap && idOf(it) == startId }
+                    .shuffled(random)
+                    .toMutableList()
+                val spaced = mutableListOf<T>()
+                var previous = items.lastOrNull()
+                while (remaining.isNotEmpty()) {
+                    val last = previous
+                    val pick = remaining.indexOfFirst { candidate ->
+                        last == null || (
+                            idOf(candidate) != idOf(last) &&
+                                (artistOf(last).isBlank() ||
+                                    !artistOf(candidate).equals(artistOf(last), ignoreCase = true))
+                            )
+                    }.takeIf { it >= 0 }
+                        ?: remaining.indexOfFirst { last == null || idOf(it) != idOf(last) }
+                            .takeIf { it >= 0 }
+                        ?: 0
+                    val next = remaining.removeAt(pick)
+                    spaced += next
+                    previous = next
+                }
+                spaced
+            }
+        }
+        items += lap
+        durationMs += lap.sumOf { durationOf(it).coerceAtLeast(60_000L) }
+        firstLap = false
+    }
+    return FencedRail(items, if (!shuffle && memberIndex >= 0) memberIndex else 0)
+}
+
 /** Inserts explicit priority items without mutating the underlying rail. */
 internal fun <T> insertPriorityAfterCurrent(
     base: List<T>,
