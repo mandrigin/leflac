@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.5.0-beta2 — 2027-01-01 — AirPlay 2 on 1.4.3
+
+- Both APKs include the 1.4.3 RUN profile, command aliases and updated manual.
+- Version code 10 supports an in-place upgrade from 1.4.3 or beta1.
+
+## 1.5.0-beta1 — 2027-01-01 — Optional AirPlay 2 output
+
+- The AirPlay APK adds **OUT** to the system strip. Choose a Wi-Fi speaker
+  or **LOCAL**. A lost connection pauses the deck and retains the queue.
+- The offline APK keeps Android audio output and excludes network permissions.
+- Both use the same app ID. See [AirPlay](docs/AIRPLAY.md) for the test
+  matrix and remaining first-generation HomePod checks.
+
 ## 1.4.3 — 2027-01-01 — Interval run detection
 
 - RUN replaces CARDIO in the training selector. It favours tracks near

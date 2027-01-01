@@ -21,6 +21,7 @@ import androidx.media3.session.MediaLibraryService.MediaLibrarySession
 import androidx.media3.session.MediaSession
 import androidx.media3.session.SessionError
 import app.nogarbo.leflac.MainActivity
+import app.nogarbo.leflac.OutputRouter
 import app.nogarbo.leflac.data.AndroidAutoVisualScheme
 import app.nogarbo.leflac.data.LocalAudioLibrary
 import app.nogarbo.leflac.data.MixSegmentListeningRecord
@@ -41,6 +42,7 @@ class AudioService : MediaLibraryService() {
 
     private var mediaSession: MediaLibrarySession? = null
     private lateinit var player: ExoPlayer
+    internal val outputs by lazy { OutputRouter(this) { player } }
     private val serviceScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main + kotlinx.coroutines.SupervisorJob())
     private val libraryExecutor = MoreExecutors.listeningDecorator(
         Executors.newSingleThreadExecutor { runnable ->
@@ -105,7 +107,7 @@ class AudioService : MediaLibraryService() {
         registerReceiver(seekReceiver, filter, RECEIVER_NOT_EXPORTED)
 
         // build player
-        player = ExoPlayer.Builder(this)
+        player = outputs.configure(ExoPlayer.Builder(this))
             .setAudioAttributes(
                 AudioAttributes.Builder()
                     .setUsage(C.USAGE_MEDIA)
@@ -221,6 +223,7 @@ class AudioService : MediaLibraryService() {
             release()
             mediaSession = null
         }
+        outputs.close()
         localLibrary.close()
         serviceScope.cancel()
         libraryExecutor.shutdown()

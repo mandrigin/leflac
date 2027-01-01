@@ -24,3 +24,7 @@ Third-party components:
 
 - JTransforms 3.1 — BSD 2-Clause license.
 - AndroidX, Media3/ExoPlayer, Gson, Kotlin coroutines — Apache License 2.0.
+
+The optional AirPlay build includes airplay2-sender-cpp (Andreas Wendorf)
+and the CastBridge transient event-channel fix (Wesley DeLand), Apache-2.0.
+See third_party/airplay and the packaged assets/AirPlay-licenses.txt.

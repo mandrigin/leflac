@@ -438,7 +438,8 @@ class PlaybackViewModel(application: Application) : AndroidViewModel(application
                 val timeSinceSeek = System.currentTimeMillis() - lastSeekTime
                 
                 if (controller != null && controller.isPlaying) {
-                     val pos = controller.currentPosition.coerceAtLeast(0)
+                     val pos = (app.nogarbo.leflac.service.AudioService.instance?.outputs?.remotePositionMs()
+                         ?: controller.currentPosition).coerceAtLeast(0)
 
                      // Pre-drop tension: ramp up during the 10s before the
                      // next epic segment begins (0 while inside one).
