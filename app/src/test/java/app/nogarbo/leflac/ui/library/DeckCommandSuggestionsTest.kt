@@ -13,7 +13,7 @@ class DeckCommandSuggestionsTest {
             listOf(
                 ".hot",
                 ".gym",
-                ".cardio",
+                ".run",
                 ".weights",
                 ".grit",
                 ".static",
@@ -22,6 +22,15 @@ class DeckCommandSuggestionsTest {
             ),
             matchingDeckCommandSuggestions(".").map(DeckCommandSuggestion::command)
         )
+    }
+
+    @Test
+    fun runAliasesResolveWithoutLeavingSuggestionsOpen() {
+        for (command in listOf(".run", ".running", ".interval", ".intervals", ".cardio")) {
+            assertTrue(command, resolvesDeckCommand(command))
+            assertTrue(command, matchingDeckCommandSuggestions(command).isEmpty())
+        }
+        assertEquals(".run", matchingDeckCommandSuggestions(".inter").single().command)
     }
 
     @Test

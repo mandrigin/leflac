@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.4.3 — 2027-01-01 — Interval run detection
+
+- RUN replaces CARDIO in the training selector. It favours tracks near
+  170 BPM with a strong pulse and changes in energy for interval runs.
+- Use `.run`, `.running`, `.interval` or `.intervals`. The original
+  `.cardio` command still works.
+- Removed the network-state permission inherited from Media3.
+
 ## 1.4.2 — 2026-09-19 — Shelf-fenced rail, dependable scrubber
 
 - Playing from HOT (the shelf or `.hot`) now starts a HOT session: ORDER walks

@@ -90,7 +90,7 @@ Every track is decoded once and analysed offline. From that single pass:
   to jump the tape), the transport buttons become CUE−/CUE+, and the
   system strip counts cues instead of advertising the Glyph.
 - **Training profiles** — pulse, tempo confidence, low-end impact, transients,
-  sustained drive, stability, and aggression. CARDIO, WEIGHTS, GRIT, and
+  sustained drive, stability, and aggression. RUN, WEIGHTS, GRIT, and
   STATIC use different evidence instead of pretending one gym score fits all.
 - **Mix heat** — cue-bounded listening exposure. Playing a mix through once is
   neutral; segments you replay or deliberately revisit become HOT jump targets
@@ -130,8 +130,8 @@ verbs (`.` or `>` — the dot needs no keyboard switch):
 
 ```
 .hot     your current heat
-.gym     training selector — CARDIO · WEIGHTS · GRIT · STATIC
-.cardio  steady pulse and tempo for endurance work
+.gym     training selector — RUN · WEIGHTS · GRIT · STATIC
+.run     zone-4 intervals, stride-locked near 170 (.cardio still works)
 .weights impact, transients, and contrast for lifting
 .grit    aggressive sustained drive (.grift is accepted too)
 .static  stable, lower-jolt focus for holds and mobility
@@ -146,7 +146,7 @@ suggestion to run it. Accepted aliases still resolve to their canonical command
 without cluttering the list.
 
 Playing from a training result starts a named **workout session**: the queue
-locks to that qualified profile until you tap its `[CARDIO/WEIGHTS/GRIT/STATIC
+locks to that qualified profile until you tap its `[RUN/WEIGHTS/GRIT/STATIC
 · END]` engraving in the system strip. Playing from HOT (the shelf or `.hot`)
 fences the rail the same way under `[HOT · END]`, and also ends when you start
 a track from any other shelf. Inside a fence the rail latch still decides the

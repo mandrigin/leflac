@@ -61,7 +61,7 @@ internal data class DeckCommandSuggestion(
 private val deckCommandCatalog = listOf(
     DeckCommandSuggestion(".hot", "Your current heat"),
     DeckCommandSuggestion(".gym", "Choose a training profile"),
-    DeckCommandSuggestion(".cardio", "Steady endurance drive"),
+    DeckCommandSuggestion(".run", "Interval runs · ~170 BPM", setOf(".cardio", ".running", ".interval", ".intervals")),
     DeckCommandSuggestion(".weights", "Impact for lifting", setOf(".weight")),
     DeckCommandSuggestion(".grit", "Aggressive sustained drive", setOf(".grift")),
     DeckCommandSuggestion(".static", "Holds & mobility"),

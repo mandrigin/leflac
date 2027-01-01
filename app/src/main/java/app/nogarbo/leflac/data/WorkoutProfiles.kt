@@ -6,14 +6,14 @@ import kotlin.math.max
 import kotlin.math.sqrt
 
 enum class WorkoutMode(val displayName: String, val shortCode: String) {
-    CARDIO("CARDIO", "C"),
+    CARDIO("RUN", "R"),
     WEIGHTS("WEIGHTS", "W"),
     GRIT("GRIT", "G"),
     STATIC("STATIC", "S");
 
     companion object {
         fun fromCommand(command: String?): WorkoutMode? = when (command?.lowercase()) {
-            "cardio" -> CARDIO
+            "cardio", "run", "running", "interval", "intervals" -> CARDIO
             "weights", "weight" -> WEIGHTS
             "grit", "grift" -> GRIT
             "static" -> STATIC
@@ -60,14 +60,17 @@ object WorkoutScorer {
         val sustained = profile.e * (0.55f + 0.45f * profile.s)
         val contrast = (profile.d / 0.45f).coerceIn(0f, 1f)
         val moderateIntensity = (1f - abs(profile.e - 0.48f) / 0.48f).coerceIn(0f, 1f)
+        val waves = intervalShape(profile.d)
         var fit = when (mode) {
+            // Zone-4 interval run (~6:00–6:30/km): lock to stride, keep a
+            // kick through short recoveries, want chorus-sized waves.
             WorkoutMode.CARDIO ->
-                0.24f * tempo +
+                0.32f * tempo +
                     0.18f * profile.r +
-                    0.18f * profile.p +
-                    0.18f * sustained +
-                    0.12f * profile.s +
-                    0.10f * (1f - profile.z)
+                    0.16f * profile.p +
+                    0.14f * profile.e +
+                    0.12f * waves +
+                    0.08f * (1f - profile.z)
 
             WorkoutMode.WEIGHTS ->
                 0.24f * profile.k +
@@ -97,7 +100,7 @@ object WorkoutScorer {
         }
 
         fit -= when (mode) {
-            WorkoutMode.CARDIO -> 0.08f * profile.z + 0.05f * contrast
+            WorkoutMode.CARDIO -> 0.12f * profile.z
             WorkoutMode.WEIGHTS -> 0.18f * profile.z
             WorkoutMode.GRIT -> 0.22f * profile.z
             WorkoutMode.STATIC -> 0.12f * profile.z
@@ -106,7 +109,11 @@ object WorkoutScorer {
         // Mode-specific evidence gates suppress loud-but-featureless masters
         // without turning unknown tempo into an automatic rejection.
         fit *= when (mode) {
-            WorkoutMode.CARDIO -> (0.72f + 0.28f * max(profile.r, profile.p))
+            WorkoutMode.CARDIO -> {
+                val pulse = 0.64f + 0.36f * max(profile.r, profile.p)
+                val cadence = if (profile.bpm > 0) 0.72f + 0.28f * tempo else 1f
+                pulse * cadence
+            }
             WorkoutMode.WEIGHTS -> (0.68f + 0.32f * max(profile.k, profile.t))
             WorkoutMode.GRIT -> (0.68f + 0.32f * max(profile.a, profile.e))
             WorkoutMode.STATIC -> if (profile.e in 0.10f..0.82f) 1f else 0.72f
@@ -134,18 +141,20 @@ object WorkoutScorer {
 
     internal fun tempoFit(bpm: Int, mode: WorkoutMode): Float {
         if (bpm <= 0) return when (mode) {
-            WorkoutMode.CARDIO -> 0.35f
+            WorkoutMode.CARDIO -> 0.30f
             WorkoutMode.WEIGHTS, WorkoutMode.GRIT -> 0.55f
             WorkoutMode.STATIC -> 0.65f
         }
         val center = when (mode) {
-            WorkoutMode.CARDIO -> 148f
+            // ~170 spm matches a 6:00–6:30/km zone-4 effort. Half-time
+            // onsets are already doubled into this band.
+            WorkoutMode.CARDIO -> 170f
             WorkoutMode.WEIGHTS -> 122f
             WorkoutMode.GRIT -> 142f
             WorkoutMode.STATIC -> 102f
         }
         val width = when (mode) {
-            WorkoutMode.CARDIO -> 42f
+            WorkoutMode.CARDIO -> 28f
             WorkoutMode.WEIGHTS -> 50f
             WorkoutMode.GRIT -> 58f
             WorkoutMode.STATIC -> 35f
@@ -153,6 +162,10 @@ object WorkoutScorer {
         val x = (bpm - center) / width
         return exp((-x * x).toDouble()).toFloat()
     }
+
+    /** Chorus-sized waves. Flat masters and one-drop epics both miss. */
+    private fun intervalShape(dynamics: Float): Float =
+        (1f - abs(dynamics - 0.22f) / 0.30f).coerceIn(0f, 1f)
 }
 
 /** Builds a stable workout profile from the raw cached spectral pass. */

@@ -12,6 +12,8 @@ class WorkoutProfilesTest {
     @Test
     fun workoutCommandsIncludeGriftAlias() {
         assertEquals(WorkoutMode.CARDIO, WorkoutMode.fromCommand("cardio"))
+        assertEquals(WorkoutMode.CARDIO, WorkoutMode.fromCommand("run"))
+        assertEquals(WorkoutMode.CARDIO, WorkoutMode.fromCommand("intervals"))
         assertEquals(WorkoutMode.WEIGHTS, WorkoutMode.fromCommand("weights"))
         assertEquals(WorkoutMode.GRIT, WorkoutMode.fromCommand("grit"))
         assertEquals(WorkoutMode.GRIT, WorkoutMode.fromCommand("grift"))
@@ -22,9 +24,9 @@ class WorkoutProfilesTest {
     fun eachPurposeBuiltProfilePrefersItsWorkoutMode() {
         assertBest(
             TrackProfileStore.Profile(
-                e = 0.72f, d = 0.08f, bpm = 150, k = 0.62f,
-                r = 0.95f, p = 0.92f, o = 0.75f, t = 0.48f,
-                s = 0.94f, a = 0.48f, z = 0.02f, c = 1f
+                e = 0.74f, d = 0.22f, bpm = 172, k = 0.66f,
+                r = 0.92f, p = 0.88f, o = 0.70f, t = 0.42f,
+                s = 0.72f, a = 0.50f, z = 0.03f, c = 1f
             ),
             WorkoutMode.CARDIO
         )
@@ -52,6 +54,17 @@ class WorkoutProfilesTest {
             ),
             WorkoutMode.STATIC
         )
+    }
+
+    @Test
+    fun intervalCadenceOutranksFlatHouse() {
+        val intervals = WorkoutScorer.rate(runProfile(bpm = 172, dynamics = 0.22f), WorkoutMode.CARDIO)
+        val house = WorkoutScorer.rate(runProfile(bpm = 128, dynamics = 0.06f), WorkoutMode.CARDIO)
+
+        assertTrue(WorkoutScorer.qualifies(intervals))
+        assertFalse(WorkoutScorer.qualifies(house))
+        assertTrue(intervals.audioFit > house.audioFit)
+        assertTrue(WorkoutScorer.tempoFit(172, WorkoutMode.CARDIO) > WorkoutScorer.tempoFit(128, WorkoutMode.CARDIO))
     }
 
     @Test
@@ -110,6 +123,12 @@ class WorkoutProfilesTest {
         }
         assertEquals(scores.toString(), expected, scores.maxBy { it.value }.key)
     }
+
+    private fun runProfile(bpm: Int, dynamics: Float) = TrackProfileStore.Profile(
+        e = 0.76f, d = dynamics, bpm = bpm, k = 0.70f,
+        r = 0.94f, p = 0.90f, o = 0.72f, t = 0.40f,
+        s = 0.80f, a = 0.48f, z = 0.02f, c = 1f
+    )
 
     private fun frames(kickAt: (Int) -> Float): List<WorkoutFrame> =
         List(2_400) { index ->
