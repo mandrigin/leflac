@@ -27,8 +27,8 @@ Auto, inspect the queue and see which parts of a mix you play most often.
 analysis, preferences and listening history stay on the phone.
 
 - **LF-1 OFF** is the default Makefile build. It has no network permissions.
-- **[LF-1 TX](docs/TX.md)** is a separate [experimental transmitter](https://github.com/mandrigin/leflac/releases/tag/tx-v0.1.3).
-  The 0.1.5 source build takes PCM directly from OFF 1.5.2. Mix in a
+- **[LF-1 TX](docs/TX.md)** is a separate [experimental transmitter](https://github.com/mandrigin/leflac/releases/tag/tx-v0.1.5).
+  TX 0.1.5 takes PCM directly from OFF 1.5.2. Mix in a
   capture-enabled app with Android's consent. Send to up to four outputs,
   including one connected Bluetooth device alongside AirPlay 2.
 - **MIXES** reads publication dates from local FLAC tags, with MediaStore
@@ -37,6 +37,22 @@ analysis, preferences and listening history stay on the phone.
 - **LF-1 AP** adds an **OUT** button to the LF-1 strip. Tap it to discover
   speakers on your Wi-Fi and select one for playback. It sends only LE FLAC
   audio. See [AirPlay setup, limits and field checks](docs/AIRPLAY.md).
+
+## LF-1 TX · Orbital mixer
+
+<p align="center">
+  <img src="docs/tx-preview.png" width="245" alt="TX preview with editable inputs, outputs and buffer">
+  <img src="docs/tx.png" width="245" alt="TX transmitting with the routing cover down and live faders above it">
+</p>
+
+[Download TX 0.1.5 and optional OFF 1.5.2](https://github.com/mandrigin/leflac/releases/tag/tx-v0.1.5)
+· [Operating guide](docs/TX.md)
+
+The screenshots show simulated sessions in the Android emulator. **A** and
+**B** are inputs. Numbers identify outputs. Hold **TRANSMIT** for one second
+to send. On air, use **MIX** to adjust room levels or **STOP** to edit the
+route. Direct alone works with the screen locked. Other apps must allow
+Android playback sharing, which ends on lock.
 
 ---
 
@@ -262,7 +278,7 @@ make build FLAVOR=airplay   # opt-in APK
 scripts/push_music.sh DIR   # push a folder of music to the device
 ```
 
-Download [LF-1 OFF](https://github.com/mandrigin/leflac/releases/latest).
+Download [stable LF-1 OFF](https://github.com/mandrigin/leflac/releases/latest) or the [Direct-compatible OFF and TX prerelease](https://github.com/mandrigin/leflac/releases/tag/tx-v0.1.5).
 The AP edition is parked at [1.5.0](https://github.com/mandrigin/leflac/releases/tag/v1.5.0).
 **LF-1 AP** keeps `app.nogarbo.leflac` and upgrades the original player, including
 the AirPlay betas. **LF-1 OFF** installs separately as `app.nogarbo.leflac.offline`.

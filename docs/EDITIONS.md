@@ -2,7 +2,7 @@
 
 | Edition | Android package | Output |
 | --- | --- | --- |
-| LF-1 OFF | `app.nogarbo.leflac.offline` | Android audio only. No network permissions. |
+| LF-1 OFF | `app.nogarbo.leflac.offline` | Android audio and optional private PCM link to [TX](TX.md) from 1.5.2. No network permissions. |
 | LF-1 AP | `app.nogarbo.leflac` | Android audio plus optional [AirPlay 2](AIRPLAY.md). |
 
 Install either edition on Android 14 or later. Each works on its own.
@@ -37,6 +37,10 @@ fields travel as one record. Reads use a pipe to avoid Binder size limits.
 A missing analysis cache entry can be read from the other edition by its
 versioned hash. Neither deck exposes arbitrary paths. Removing an app removes
 its own private storage. Allow the other deck to import changes first.
+
+OFF 1.5.2 also exposes a separate, signature-protected PCM provider to
+the same-signed TX package. The link carries decoded audio while Direct
+is selected. TX gets no music file paths, library or saved deck state.
 
 ## Release checks
 

@@ -1,12 +1,12 @@
 # LF-1 TX · Experimental AirPlay 2 transmitter
 
-Android 14+ · `app.nogarbo.tx` · [Published 0.1.3 build](https://github.com/mandrigin/leflac/releases/tag/tx-v0.1.3)
+Android 14+ · `app.nogarbo.tx` · [Download TX 0.1.5 and optional OFF 1.5.2](https://github.com/mandrigin/leflac/releases/tag/tx-v0.1.5)
 
-The instructions below cover the 0.1.5 source build. Direct, multiroom and Bluetooth are experimental.
+Install **LF-1-TX-0.1.5.apk** for the transmitter. For Direct, also install **LF-1-OFF-1.5.2.apk** from the same prerelease. Direct, multiroom and Bluetooth are experimental.
 
 <p>
-  <img src="tx.png" width="245" alt="Orbital mixer with the routing cover down during transmission">
   <img src="tx-preview.png" width="245" alt="Preview with the source, output and buffer keys accessible">
+  <img src="tx.png" width="245" alt="Orbital mixer with the routing cover down during transmission">
 </p>
 
 TX can run beside [LF-1 OFF](EDITIONS.md) or independently. OFF retains its
