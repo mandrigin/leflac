@@ -61,11 +61,20 @@ class AirplayTest {
         }
         try {
             await { OutputRouter.route.value.speaker != null && !OutputRouter.route.value.connecting }
-            main { deck.play() }
+            main {
+                router.buffer(4)
+                router.volume(30)
+                assertEquals(30, OutputRouter.route.value.volume)
+                deck.play()
+            }
             SystemClock.sleep(650)
             main { assertTrue("RTP delay", deck.currentPosition < 250) }
-            await { deck.currentPosition > 500 }
-            main { deck.pause() }
+            await { deck.currentPosition > 500 && (router.health?.value?.fillMs ?: 0) > 2500 }
+            main {
+                router.buffer(1)
+                router.volume(25)
+                deck.pause()
+            }
             SystemClock.sleep(300)
             main {
                 assertFalse(deck.isPlaying)
@@ -73,6 +82,7 @@ class AirplayTest {
                 deck.play()
             }
             await { deck.currentPosition > 3300 }
+            main { router.buffer(4) }
             await { deck.currentMediaItemIndex == 1 && deck.currentPosition > 300 }
             main { assertEquals(10, deck.mediaItemCount) }
             await(40000) { OutputRouter.route.value == Route() }

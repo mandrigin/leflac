@@ -9,6 +9,8 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.runtime.*
@@ -62,7 +64,7 @@ fun FieldScrubber(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(64.dp) // Touch target height
+            .height(88.dp) // Clock and canted rail occupy separate bands.
             // The rail runs to within 16dp of both screen edges, inside the
             // Back-swipe zone: keep a drag that starts on the cube near either
             // end (every scrub early in a track) from being claimed by the
@@ -79,6 +81,8 @@ fun FieldScrubber(
                 .height(24.dp)
                 .padding(vertical = 8.dp)
                 .align(androidx.compose.ui.Alignment.Center)
+                .offset(y = 14.dp)
+                .testTag("waveform")
                 // Only the printed rail is canted. The clock and the touch
                 // coordinate system stay registered to the chassis grid.
                 .graphicsLayer(rotationZ = -2f)
@@ -276,12 +280,13 @@ fun FieldScrubber(
         androidx.compose.foundation.layout.Row(
              modifier = Modifier
                 .align(androidx.compose.ui.Alignment.TopEnd)
-                .padding(end = 4.dp, top = 0.dp),
+                .padding(end = 4.dp, top = 4.dp)
+                .testTag("clock"),
              verticalAlignment = androidx.compose.ui.Alignment.Bottom
         ) {
             SegmentedDisplay(
                 text = timeString,
-                activeColor = if (skin.isLcd) skin.display else skin.display.copy(alpha = 0.6f),
+                activeColor = skin.display,
                 inactiveColor = if (skin.isLcd) skin.shadeLight else skin.display.copy(alpha = 0.1f),
                 digitWidth = 14.dp,
                 digitHeight = 24.dp,
@@ -293,7 +298,7 @@ fun FieldScrubber(
             // Microseconds (Smaller)
             SegmentedDisplay(
                 text = microString,
-                activeColor = if (skin.isLcd) skin.display else skin.display.copy(alpha = 0.6f),
+                activeColor = skin.display,
                 inactiveColor = if (skin.isLcd) skin.shadeLight else skin.display.copy(alpha = 0.1f),
                 digitWidth = 10.dp, // Smaller
                 digitHeight = 16.dp, // Smaller
@@ -342,7 +347,7 @@ fun FieldScrubber(
             ),
             modifier = Modifier
                 .fillMaxWidth()
-                .align(androidx.compose.ui.Alignment.Center)
+                .align(androidx.compose.ui.Alignment.BottomCenter)
                 .semantics {
                     contentDescription = "Playback position"
                     stateDescription = if (duration > 0L) {

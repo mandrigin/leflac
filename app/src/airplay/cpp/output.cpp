@@ -16,9 +16,13 @@ using Clock = RaopSender::Clock;
 // One stream per Media3 output. The network thread can finish an in-flight
 // packet safely after a seek because it retains its own reference.
 struct Stream {
-    explicit Stream(int hz) : rate(hz), ring(hz / 2) {}
+    // Stereo samples. Keep a bounded allocation, independently limit how
+    // much the renderer queues so changing the reserve never discards PCM.
+    explicit Stream(int hz, int seconds) : rate(hz), ring(size_t(hz) * 2 * 8), reserve(seconds) {}
     const int rate;
     RingBuffer<int16_t> ring;
+    std::atomic<int> reserve;
+    std::atomic<bool> ended{false};
     std::atomic<bool> playing{false};
     std::atomic<uint64_t> audible{0};
     // Producer only
@@ -45,6 +49,9 @@ using Ref = std::shared_ptr<Stream>;
 struct Session {
     std::mutex lock;
     Ref requested;
+    int reserve = 4;
+    std::atomic<int> volume{-1};
+    uint64_t starved = 0;
 
     // Only the worker touches the sender or sockets. 0 connecting, 1 live,
     // negative values terminal. No receiver-supplied text crosses JNI.
@@ -61,6 +68,8 @@ struct Session {
         return e;
     }
     void pump() {
+        const int level = volume.exchange(-1);
+        if (level >= 0) sender.setVolume(level);
         Ref next;
         {
             std::lock_guard guard(lock);
@@ -73,8 +82,14 @@ struct Session {
             if (current) sender.setInputFormat(current->rate);
         }
         sender.attachRing(current && current->playing ? &current->ring : nullptr);
+        const auto before = sender.shortPackets();
         loop.pump(sender, 20ms);
-        if (current) current->tick(sender.consumedFrames());
+        if (current) {
+            // Ignore initial priming, intentional pauses and end-of-item drain.
+            if (current->sent && current->playing && !current->ended)
+                starved += sender.shortPackets() - before;
+            current->tick(sender.consumedFrames());
+        }
     }
 };
 
@@ -120,8 +135,8 @@ Java_app_nogarbo_leflac_NativeAirplay_close(JNIEnv*, jobject, jlong ptr) {
 extern "C" JNIEXPORT jlong JNICALL
 Java_app_nogarbo_leflac_NativeAirplay_attach(JNIEnv*, jobject, jlong ptr, jint rate) {
     auto& s = session(ptr);
-    auto ref = std::make_shared<Stream>(rate);
     std::lock_guard guard(s.lock);
+    auto ref = std::make_shared<Stream>(rate, s.reserve);
     s.requested = ref;
     return reinterpret_cast<jlong>(new Ref(ref));
 }
@@ -153,7 +168,9 @@ Java_app_nogarbo_leflac_NativeAirplay_write(JNIEnv* env, jobject, jlong ptr, job
         jlong(offset) + bytes > env->GetDirectBufferCapacity(buffer)) return -1;
     const auto* pcm = reinterpret_cast<const int16_t*>(data + offset);
     // Leave a frame for the linear resampler's final right neighbour.
-    const size_t room = out.ring.availableWrite() / 2;
+    const size_t limit = size_t(out.rate) * out.reserve.load();
+    const size_t used = out.ring.availableRead() / 2;
+    const size_t room = limit - std::min(limit, used);
     if (room <= 1) return 0;
     size_t frames = std::min(size_t(bytes / (channels * 2)), room - 1);
     if (!frames) return 0;
@@ -186,8 +203,30 @@ Java_app_nogarbo_leflac_NativeAirplay_write(JNIEnv* env, jobject, jlong ptr, job
 extern "C" JNIEXPORT void JNICALL
 Java_app_nogarbo_leflac_NativeAirplay_end(JNIEnv*, jobject, jlong ptr) {
     auto& out = *stream(ptr);
+    out.ended = true;
     if (out.rate != 44100) {
         constexpr int16_t pad[] = {0, 0};
         out.ring.tryPush(pad);
     }
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_app_nogarbo_leflac_NativeAirplay_control(JNIEnv*, jobject, jlong ptr, jint seconds, jint volume) {
+    auto& s = session(ptr);
+    if (volume >= 0 && volume <= 100) s.volume = volume;
+    if (seconds == 1 || seconds == 2 || seconds == 4 || seconds == 8) {
+        std::lock_guard guard(s.lock);
+        s.reserve = seconds;
+        if (s.requested) s.requested->reserve = seconds;
+    }
+}
+
+// Only called from the same worker as pump(). Counters stay on this device.
+extern "C" JNIEXPORT void JNICALL
+Java_app_nogarbo_leflac_NativeAirplay_health(JNIEnv* env, jobject, jlong ptr, jintArray output) {
+    auto& s = session(ptr);
+    const auto& ref = s.current;
+    const jint fill = ref ? jint(ref->ring.availableRead() * 500 / ref->rate) : 0;
+    const jint stats[] = {fill, jint(s.starved), jint(s.sender.requestedPackets())};
+    env->SetIntArrayRegion(output, 0, 3, stats);
 }

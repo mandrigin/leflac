@@ -39,6 +39,7 @@ int main() {
     int client = accept(control, nullptr, nullptr);
     pollfd fds[] = {{client, POLLIN, 0}, {events, POLLIN, 0}, {audio, POLLIN, 0}};
     int packets = 0, signalPackets = 0, replies = 0, invalid = 0, silentAfterSeek = 0;
+    int silenceStart = -1;
     auto start = Clock::now();
     while (Clock::now() - start < std::chrono::seconds(36) && poll(fds, 3, 3000) > 0) {
         char buf[8192];
@@ -63,8 +64,16 @@ int main() {
             if (n <= 0) break;
             auto pcm = rx.decodeAudio(std::string(buf, size_t(n)));
             if (!pcm) ++invalid;
-            else if (std::any_of(pcm->begin(), pcm->end(), [](int16_t x){return x != 0;})) ++signalPackets;
-            else if (packets > 1000) ++silentAfterSeek;
+            else if (std::any_of(pcm->begin(), pcm->end(), [](int16_t x){return x != 0;})) {
+                ++signalPackets;
+                if (silenceStart >= 0) {
+                    printf("Silence at packet %d for %d packets\n", silenceStart, packets - silenceStart);
+                    silenceStart = -1;
+                }
+            } else if (packets > 1000) {
+                if (silenceStart < 0) silenceStart = packets;
+                ++silentAfterSeek;
+            }
             if (++packets % 500 == 0) {
                 auto event = rx.pushEvent("POST /command RTSP/1.0\r\nCSeq: 1\r\nContent-Length: 0\r\n\r\n");
                 send(fds[1].fd, event.data(), event.size(), 0);

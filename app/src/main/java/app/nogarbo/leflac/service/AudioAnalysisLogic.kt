@@ -114,10 +114,6 @@ class AudioAnalysisLogic {
         
         val isDramatic = !isWarmup && ((isFluxDrop && isRockEnergy) || (isRockEnergy && isLoudEnough && avgEnergy > 0.5f))
 
-        if (frameCount % 10 == 0) { // Log every 10th frame to avoid spam but get data
-             System.out.println("FLAC_DEBUG: Frame=$frameCount | K=$kickLevel S=$snareLevel C=$cymbalLevel | AvgE=$avgEnergy CurE=$currentEnergy | FluxDrop=$isFluxDrop Rock=$isRockEnergy Loud=$isLoudEnough Dramatic=$isDramatic (Warmup=$isWarmup)")
-        }
-
         // --- MATRIX GLITCH LOGIC (STICKY SIGNAL) ---
         if (glitchTargetFrame == -1) {
             glitchTargetFrame = frameCount + getNextGlitchInterval(isDramatic)
@@ -128,8 +124,6 @@ class AudioAnalysisLogic {
         // Trigger Event
         if (frameCount >= glitchTargetFrame) {
             glitchDurationTimer = 6 // Hold for 6 frames (~150ms) to ensure 15Hz renderer catches it
-            // Log for debugging
-            System.out.println("FLAC_DEBUG: GLITCH TRIGGERED! Frame=$frameCount")
             glitchTargetFrame = frameCount + getNextGlitchInterval(isDramatic)
         }
         

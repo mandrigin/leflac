@@ -50,6 +50,12 @@ internal fun OutputSelector() {
                 containerColor = skin.chassis, border = androidx.compose.foundation.BorderStroke(1.dp, skin.dim)) {
                 Text("OUT  /  $status".uppercase(), Modifier.padding(16.dp, 6.dp),
                     color = skin.dim, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
+                if (router != null) {
+                    val reserve by router.reserve.collectAsState()
+                    val live = route.speaker != null && !route.connecting
+                    val health = router.health?.collectAsState()?.value
+                    OutputControls(reserve, if (live) route.volume else null, health, router::buffer, router::volume)
+                }
                 val rows = listOf(null) + (listOfNotNull(route.speaker) + devices).distinct()
                 rows.forEach { device ->
                     val selected = route.speaker == device
@@ -66,6 +72,7 @@ internal fun OutputSelector() {
                 Text(when {
                     router == null -> "PLAYER UNAVAILABLE"
                     failed -> "DISCOVERY FAILED"
+                    route.speaker != null && !route.connecting -> "ALAC  /  44.1 kHz  ·  16 BIT"
                     devices.isEmpty() -> "SCANNING  /  WI-FI"
                     else -> "AIRPLAY 2  ·  START 25%"
                 }, Modifier.padding(16.dp, 6.dp), color = skin.dim,

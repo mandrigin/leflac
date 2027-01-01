@@ -6,6 +6,12 @@ Install **LF-1 AP** for the network output. It keeps the original package ID
 the native sender or OUT. Both use the phone's [local music library](EDITIONS.md).
 AP uses Media3's network wake mode while casting.
 
+The last published AP APK is [1.5.0](https://github.com/mandrigin/leflac/releases/tag/v1.5.0).
+The source build also offers volume steps and a 1, 2, 4 or 8 second PCM
+reserve in OUT. The default is 4 seconds. This lets the decoder run ahead
+of the network worker. It cannot repair Wi-Fi outages or change the speaker's
+own buffer. The panel counts short reads and retransmission requests locally.
+
 ## Listening
 
 1. Use a trusted Wi-Fi network shared by the phone and speaker. Start a local

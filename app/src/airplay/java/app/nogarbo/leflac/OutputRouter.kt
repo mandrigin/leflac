@@ -11,7 +11,7 @@ import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
-import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
@@ -20,7 +20,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
 
 internal data class Speaker(val name: String, val host: String, val port: Int, val model: String = "")
-internal data class Route(val speaker: Speaker? = null, val connecting: Boolean = false) {
+internal data class Route(val speaker: Speaker? = null, val connecting: Boolean = false, val volume: Int = 25) {
     val onHomePod: Boolean get() = !connecting && speaker?.isHomePod == true
 }
 
@@ -31,6 +31,29 @@ internal class OutputRouter(private val context: Context, private val player: ()
 
     private val provider = RoutingProvider(context)
     private val scope = MainScope()
+    private val prefs = context.getSharedPreferences("airplay", Context.MODE_PRIVATE)
+    val reserve = MutableStateFlow(prefs.getInt("seconds", 4).takeIf { it in listOf(1,2,4,8) } ?: 4)
+    val health get() = active?.health
+    private val network = java.util.concurrent.Executors.newSingleThreadExecutor { work ->
+        Thread({
+            runCatching { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_AUDIO) }
+            work.run()
+        }, "LF-1 RTP")
+    }.asCoroutineDispatcher()
+
+    fun buffer(seconds: Int) {
+        if (seconds !in listOf(1, 2, 4, 8)) return
+        reserve.value = seconds
+        prefs.edit().putInt("seconds", seconds).apply()
+        active?.control(seconds)
+    }
+
+    fun volume(percent: Int) {
+        val session = active ?: return
+        val level = percent.coerceIn(0, 100)
+        session.control(reserve.value, level)
+        route.value = route.value.copy(volume = level)
+    }
     private var worker: Job? = null
     private var active: AirplaySession? = null
 
@@ -56,10 +79,11 @@ internal class OutputRouter(private val context: Context, private val player: ()
         if (active != null) switch(null, pause = speaker != null)
         route.value = Route(speaker, connecting = speaker != null)
         if (speaker == null) return
-        val session = AirplaySession(speaker)
+        val session = AirplaySession(speaker, reserve.value)
         worker = scope.launch {
-            val result = withContext(Dispatchers.IO) {
+            val result = withContext(network) {
                 session.run {
+                    session.control(reserve.value)
                     switch(session, pause = false)
                     route.value = Route(speaker)
                 }
@@ -91,6 +115,7 @@ internal class OutputRouter(private val context: Context, private val player: ()
 
     fun close() {
         scope.cancel()
+        network.close()
         route.value = Route()
     }
 }

@@ -105,6 +105,9 @@ public:
     void attachRing(RingBuffer<int16_t>* ring) { ring_ = ring; }
 
     // LE FLAC: read on the pump thread. Count music only, excluding padding.
+    // LF-1 session diagnostics, read only on the network worker.
+    uint64_t shortPackets() const { return shortPackets_; }
+    uint64_t requestedPackets() const { return requestedPackets_; }
     uint64_t consumedFrames() const { return consumed_; }
     void resetInput() {
         inBuf_.clear();
@@ -361,6 +364,8 @@ private:
     uint32_t inputRate_ = 44100;
     std::vector<int16_t> inBuf_;   // unconsumed input samples (interleaved)
     size_t   inReadFrames_ = 0;    // consumed frames at inBuf_'s front
+    uint64_t shortPackets_ = 0;
+    uint64_t requestedPackets_ = 0;
     uint64_t consumed_ = 0;
     double   srcPhase_ = 0.0;      // fractional input-frame position
 

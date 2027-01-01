@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.5.1 — 2027-01-01 — LF-1 OFF
+
+- The FIELD display measures the title, artist, cassette, cue strip, waveform
+  and clock separately to keep them legible on narrower phones.
+- Removed repetitive analysis logging. Queue, library and permissions stay intact.
+- The AP flavor remains buildable from source. Its OUT panel now includes a
+  receiver volume control, adjustable PCM reserve and local packet counters.
+  Only OFF ships as a player APK in this release.
+
 ## 1.5.0 — 2027-01-01 — AirPlay 2 and 16 KB page support
 
 - LF-1 OFF and LF-1 AP can live side by side. AP upgrades the original app.

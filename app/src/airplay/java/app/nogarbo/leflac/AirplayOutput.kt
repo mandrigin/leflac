@@ -27,6 +27,8 @@ internal object NativeAirplay {
     external fun open(host: String, port: Int): Long
     external fun pump(session: Long): Int
     external fun close(session: Long)
+    external fun control(session: Long, seconds: Int, volume: Int)
+    external fun health(session: Long, output: IntArray)
     external fun attach(session: Long, rate: Int): Long
     external fun release(stream: Long)
     external fun play(stream: Long, playing: Boolean)
@@ -37,8 +39,19 @@ internal object NativeAirplay {
 
 // One network worker owns the RTSP session. Media3 can replace the PCM stream
 // on every seek without reconnecting or racing the worker's final teardown.
-internal class AirplaySession(private val speaker: Speaker) {
+internal data class StreamHealth(val fillMs: Int = 0, val shortPackets: Int = 0, val retries: Int = 0)
+
+internal class AirplaySession(private val speaker: Speaker, initialReserve: Int) {
     private var handle = 0L
+    @Volatile var reserve = initialReserve
+        private set
+    val health = kotlinx.coroutines.flow.MutableStateFlow(StreamHealth())
+
+    @Synchronized
+    fun control(seconds: Int, volume: Int = -1) {
+        reserve = seconds
+        if (handle != 0L) NativeAirplay.control(handle, seconds, volume)
+    }
 
     @Synchronized
     fun attach(rate: Int): Long = if (handle == 0L) 0L else NativeAirplay.attach(handle, rate)
@@ -47,14 +60,24 @@ internal class AirplaySession(private val speaker: Speaker) {
         val ptr = NativeAirplay.open(speaker.host, speaker.port)
         if (ptr == 0L) return -1
         try {
+            val samples = IntArray(3)
+            var nextSample = 0L
             var connected = false
             while (currentCoroutineContext().isActive) {
                 val result = NativeAirplay.pump(ptr)
                 if (result < 0) return result
                 if (result == 1 && !connected) {
                     connected = true
-                    synchronized(this) { handle = ptr }
+                    synchronized(this) {
+                        handle = ptr
+                        control(reserve)
+                    }
                     withContext(Dispatchers.Main) { ready() }
+                }
+                if (connected && android.os.SystemClock.elapsedRealtime() >= nextSample) {
+                    NativeAirplay.health(ptr, samples)
+                    health.value = StreamHealth(samples[0], samples[1], samples[2])
+                    nextSample = android.os.SystemClock.elapsedRealtime() + 500
                 }
             }
             return 0
@@ -90,7 +113,9 @@ internal class RoutingProvider(context: Context) :
             .setSampleRate(format.sampleRate)
             .setAudioAttributes(formatConfig.audioAttributes)
             .setUsePlaybackParameters(false) // Let the Media3 processor handle speed and pitch.
-            .setBufferSize(format.sampleRate / 4 * 2 * format.channelCount)
+            // Physical capacity is constant. Changing the fill limit must not
+            // make Media3 tear down an otherwise gapless output on the next track.
+            .setBufferSize(format.sampleRate * 8 * 2 * format.channelCount)
             .build()
     }
 
@@ -158,7 +183,7 @@ internal class AirplayOutput(
 
     override fun setVolume(volume: Float) { gain = volume.coerceIn(0f, 1f) }
     override fun getSampleRate() = rate
-    override fun getBufferSizeInFrames() = rate / 4L
+    override fun getBufferSizeInFrames() = rate.toLong() * session.reserve
     override fun isOffloadedPlayback() = false
     override fun isStalled() = false
     override fun getAudioSessionId() = C.AUDIO_SESSION_ID_UNSET

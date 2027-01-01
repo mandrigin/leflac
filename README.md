@@ -254,14 +254,15 @@ make build FLAVOR=airplay   # opt-in APK
 scripts/push_music.sh DIR   # push a folder of music to the device
 ```
 
-Install either or both [release APKs](https://github.com/mandrigin/leflac/releases/latest).
+Download [LF-1 OFF](https://github.com/mandrigin/leflac/releases/latest).
+The AP edition is parked at [1.5.0](https://github.com/mandrigin/leflac/releases/tag/v1.5.0).
 **LF-1 AP** keeps `app.nogarbo.leflac` and upgrades the original player, including
 the AirPlay betas. **LF-1 OFF** installs separately as `app.nogarbo.leflac.offline`.
 On 1.4.x, installing AP adds network permission. For a completely offline
 installation use OFF alone. Read [how local handoff works](docs/EDITIONS.md)
 before removing a previous installation.
 
-Version 1.5.0 ships non-debuggable builds with the existing sideload certificate.
+GitHub ships non-debuggable builds with the existing sideload certificate.
 A local build signed with a different key cannot update a published APK.
 
 For a local sideload build, install the prerequisites above and use
