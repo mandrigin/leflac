@@ -43,7 +43,7 @@ internal val Stage.active get() = this != Stage.OFF && this != Stage.ERROR && th
 internal data class Status(
     val stage: Stage = Stage.OFF,
     val inputs: List<Input> = emptyList(),
-    val speaker: Speaker? = null,
+    val speakers: List<Speaker> = emptyList(),
     val peaks: List<Float> = emptyList(),
     val message: String = "",
     val startedMs: Long = 0L,
@@ -67,7 +67,8 @@ class TxService : Service() {
         // nor replaying an Intent can re-arm a previous capture session.
         private var pending: Request? = null
 
-        fun monitor(context: Context, inputs: List<Input>, resultCode: Int, data: Intent, depth: BufferDepth, levels: Levels) {
+        fun monitor(context: Context, inputs: List<Input>, resultCode: Int, data: Intent, depth: BufferDepth,
+                    levels: Levels, speakers: List<Speaker>) {
             check(Looper.myLooper() == Looper.getMainLooper())
             if (state.value.stage != Stage.OFF && state.value.stage != Stage.ERROR) return
             if (resultCode != Activity.RESULT_OK || !validSelection(inputs, Process.myUid())) {
@@ -85,7 +86,7 @@ class TxService : Service() {
                 return
             }
             pending = Request(data)
-            state.value = Status(Stage.OPENING, inputs.toList(), depth = depth, levels = levels)
+            state.value = Status(Stage.OPENING, inputs.toList(), speakers.toList(), depth = depth, levels = levels)
             try {
                 context.startForegroundService(Intent(context, TxService::class.java).setAction(START))
             } catch (_: RuntimeException) {
@@ -108,17 +109,32 @@ class TxService : Service() {
             if (!validSelection(inputs, Process.myUid())) return
             state.update {
                 if (it.stage != Stage.MONITOR) it
-                else Status(Stage.OPENING, inputs.toList(), depth = it.depth, levels = levels)
+                else Status(Stage.OPENING, inputs.toList(), it.speakers, depth = it.depth, levels = levels)
+            }
+        }
+
+        fun selectRooms(speakers: List<Speaker>, levels: Levels) {
+            if (speakers.isNotEmpty() && !validRooms(speakers)) return
+            state.update {
+                if (it.stage != Stage.MONITOR) it
+                else it.copy(speakers = speakers.toList(), levels = levels)
+            }
+        }
+
+        fun setTrim(room: Int, percent: Int) {
+            state.update {
+                if (it.stage != Stage.LIVE || room !in it.speakers.indices) it
+                else it.copy(levels = it.levels.setTrim(room, percent))
             }
         }
 
         // Only a separate hold (or accessible confirmation) can arm a live
         // output. Consent, a new selection and notification taps never do.
-        fun transmit(speaker: Speaker, depth: BufferDepth) {
-            if (!validSpeaker(speaker)) return
+        fun transmit(speakers: List<Speaker>, depth: BufferDepth) {
+            if (!validRooms(speakers) || !speakers.all(::validSpeaker)) return
             state.update {
-                if (it.stage != Stage.MONITOR) it
-                else it.copy(stage = Stage.CONNECTING, speaker = speaker, depth = depth,
+                if (it.stage != Stage.MONITOR || it.speakers != speakers) it
+                else it.copy(stage = Stage.CONNECTING, depth = depth,
                     message = "", peaks = emptyList())
             }
         }
@@ -199,7 +215,7 @@ class TxService : Service() {
                     val live = state.value
                     if (live.stage != Stage.CONNECTING) return@withContext
                     notifications.notify(NOTICE, notice(live))
-                    relay.run(live.inputs, requireNotNull(live.speaker), live.depth,
+                    relay.run(live.inputs, live.speakers, live.depth,
                         verify = { verify(live.inputs) },
                         levels = { state.value.levels }
                     ) { start, peaks, message ->
@@ -269,7 +285,8 @@ class TxService : Service() {
         val show = PendingIntent.getActivity(this, 0, launch, flags)
         return Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_tx)
-            .setContentTitle(request.speaker?.let { "AirPlay · ${it.name}" } ?: "TX · Local preview · Output off")
+            .setContentTitle(if (request.stage == Stage.CONNECTING || request.stage == Stage.LIVE)
+                "AirPlay · ${request.speakers.roomLabel}" else "TX · Local preview · Output off")
             .setContentText(request.inputs.joinToString(" + ") { it.label })
             .setOnlyAlertOnce(true)
             .setContentIntent(show)

@@ -12,7 +12,7 @@ import app.nogarbo.leflac.Speaker
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
-/** A single worker owns the session, stream and AudioRecords through teardown. */
+/** A single worker owns every session, the shared stream and AudioRecords through teardown. */
 internal class PlaybackRelay(private val source: PlaybackInputs) {
 
     // This path has no receiver, network handle, file or retained audio.
@@ -57,53 +57,89 @@ internal class PlaybackRelay(private val source: PlaybackInputs) {
         verify: () -> Unit,
         levels: () -> Levels,
         report: (startedMs: Long, peaks: List<Float>, message: String) -> Unit
+    ) = run(inputs, listOf(speaker), depth, verify, levels, report)
+
+    suspend fun run(
+        inputs: List<Input>, speakers: List<Speaker>, depth: BufferDepth,
+        verify: () -> Unit,
+        levels: () -> Levels,
+        report: (startedMs: Long, peaks: List<Float>, message: String) -> Unit
     ) {
         val job = currentCoroutineContext()
         val deadline = elapsedRealtime() + 20_000
+        require(validRooms(speakers))
         verify()
         job.ensureActive()
-        val session = NativeAirplay.open(speaker.host, speaker.port)
-        check(session != 0L) { "Cannot open AirPlay session" }
+        val sessions = LongArray(speakers.size)
+        val sentVolume = IntArray(speakers.size)
+        val nextVolume = LongArray(speakers.size)
+        fun pump(connecting: Boolean): Boolean {
+            val result = if (sessions.size == 1) NativeAirplay.pump(sessions[0])
+                else NativeAirplay.pumpRooms(sessions)
+            if (result == 1) return true
+            if (result == 0 && connecting) return false
+            // Group failures encode the room index. PIN and disconnect have
+            // distinct ranges. Single-session pump predates this convention.
+            val pin = if (sessions.size == 1) result == -2 else result <= -101
+            val reason = when {
+                pin -> "Speaker requires a PIN"
+                connecting -> "AirPlay connection failed"
+                else -> "Speaker disconnected"
+            }
+            if (sessions.size == 1) error(reason)
+            val index = -result - if (pin) 101 else 1
+            error("$reason · ${speakers.getOrNull(index)?.name ?: "group"}")
+        }
         var stream = 0L
         try {
-            // Do not acquire any audio until this receiver accepts the session.
-            while (true) {
+            val initial = levels()
+            for ((i, speaker) in speakers.withIndex()) {
+                job.ensureActive()
+                sessions[i] = NativeAirplay.open(speaker.host, speaker.port)
+                check(sessions[i] != 0L) { "Cannot connect · ${speaker.name}" }
+                // Apply even a muted room's setpoint before RECORD.
+                sentVolume[i] = initial.volume(i)
+                NativeAirplay.control(sessions[i], 0, sentVolume[i])
+            }
+            // No live capture until every authenticated receiver is ready.
+            do {
                 job.ensureActive()
                 check(elapsedRealtime() < deadline) { "Speaker connection timed out" }
-                when (NativeAirplay.pump(session)) {
-                    0 -> continue
-                    1 -> break
-                    -2 -> error("Speaker requires a PIN")
-                    else -> error("AirPlay connection failed")
-                }
-            }
+            } while (!pump(connecting = true))
             job.ensureActive()
             verify()
             job.ensureActive()
             val rate = source.start(inputs)
             val mixer = CaptureMixer(inputs.size, rate)
-            stream = NativeAirplay.attach(session, rate)
+            stream = NativeAirplay.attach(sessions.first(), rate)
             check(stream != 0L) { "Cannot start AirPlay stream" }
             val started = elapsedRealtime()
             val watchdog = CaptureWatchdog(started)
             var nextMeter = started
             var nextCheck = started + 1_000
             var primed = false
-            var sentVolume = -1
-            var nextVolume = 0L
+            var onAir = 0L
             while (true) {
                 job.ensureActive()
-                check(NativeAirplay.pump(session) == 1) { "Speaker disconnected" }
+                pump(connecting = false)
                 val now = elapsedRealtime()
+                // The first pump after play() establishes the shared NTP
+                // anchor. Exclude setup and local pre-roll from the TX clock.
+                if (primed && onAir == 0L) {
+                    onAir = now
+                    nextMeter = now
+                }
                 val mix = levels()
                 mixer.levels = mix
                 // Only the worker touches JNI. Coalesce a fast drag to at
                 // most 10 receiver updates per second, except for mute.
-                if (mix.out != sentVolume && (now >= nextVolume || mix.out == 0)) {
+                for (i in sessions.indices) {
+                    val volume = mix.volume(i)
+                    if (volume == sentVolume[i] || (now < nextVolume[i] && volume != 0)) continue
                     job.ensureActive()
-                    NativeAirplay.control(session, 0, mix.out)
-                    sentVolume = mix.out
-                    nextVolume = now + 100L
+                    NativeAirplay.control(sessions[i], 0, volume)
+                    sentVolume[i] = volume
+                    nextVolume[i] = now + 100L
                 }
                 if (now >= nextCheck) {
                     verify()
@@ -134,7 +170,8 @@ internal class PlaybackRelay(private val source: PlaybackInputs) {
                 }
                 if (now >= nextMeter) {
                     val peaks = mixer.takePeaks()
-                    report(started, peaks, watchdog.check(now, mixer.bytesSent, peaks))
+                    val message = watchdog.check(now, mixer.bytesSent, peaks)
+                    if (onAir != 0L) report(onAir, peaks, message)
                     nextMeter = now + if (TxService.dimmed) 1000 else 100
                 }
             }
@@ -144,7 +181,7 @@ internal class PlaybackRelay(private val source: PlaybackInputs) {
                 if (stream != 0L) NativeAirplay.release(stream)
                 source.release()
             } finally {
-                NativeAirplay.close(session)
+                for (session in sessions) if (session != 0L) NativeAirplay.close(session)
             }
         }
     }

@@ -38,7 +38,8 @@
 // timers are deadlines the host wakes us for via tick(). The bytes built
 // here are identical to the Qt version's; only the plumbing changed.
 
-// LE FLAC changes: CastBridge transient events, feedback watchdog, PCM frame clock.
+// LE FLAC changes: CastBridge transient events, feedback watchdog, PCM frame
+// clock and LF-1 TX shared-clock multiroom ALAC distribution.
 #include "raop_sender.h"
 
 #include "airplay_crypto.h"
@@ -1128,12 +1129,15 @@ void RaopSender::startStreaming_() {
     // pyatv StreamContext.reset(): anchor the timeline on wall-clock
     // NTP so sync-packet NTP values and our timing-server replies share
     // one epoch (the receiver correlates the two for clock recovery).
-    startTs_ = ntp2ts(ntpNow_(), kRaopRate);
     framesSent_ = 0;
     firstAudio_ = true;
-    clockStart_ = now_();
-    sendSyncPacket_(true);   // first sync carries the marker bit
-    arm_(syncTimer_);
+    nextGroupSync_.reset();
+    if (!grouped_) {
+        startTs_ = ntp2ts(ntpNow_(), kRaopRate);
+        clockStart_ = now_();
+        sendSyncPacket_(true);   // first sync carries the marker bit
+        arm_(syncTimer_);
+    }
     // #90, RECORD already ran between session + stream SETUP (owntone order),
     // so streaming just needs sync + volume + the RTP loop here.
     // Volume requested before the session was up? Apply it now. pyatv
@@ -1153,7 +1157,7 @@ void RaopSender::startStreaming_() {
             vh.push_back({"Session", rtspSession_});
         sendRequest_("SET_PARAMETER", rtspUri_(), "text/parameters", body, vh);
     }
-    arm_(pacer_);   // audio RTP loop starts LAST (after RECORD/FLUSH/volume)
+    if (!grouped_) arm_(pacer_);   // grouped RTP waits for the shared barrier
     if (airplay2_) {
         // AP2: feedback is an HTTP POST /feedback every 2 s (pyatv
         // FEEDBACK_INTERVAL).
@@ -1944,20 +1948,59 @@ std::string RaopSender::encryptAudioPayload_(const std::string& rtpHeader,
 
 // -- Streaming -----------------------------------------------------
 
-void RaopSender::onPacerTick_() {
+uint64_t RaopSender::targetFrames_() const {
     // Token bucket: frames-on-the-wire must track wall clock at
     // 44100/s (pyatv paces identically off monotonic time). A GUI
     // stall is repaid in bursts, capped so we never flood the LAN,
     // the receiver buffers ~2 s, so a capped catch-up is inaudible.
     const uint64_t elapsedNs = uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(
         now_() - clockStart_).count());
-    const uint64_t target = elapsedNs * kRaopRate / 1000000000ULL;
+    return elapsedNs * kRaopRate / 1000000000ULL;
+}
+
+void RaopSender::onPacerTick_() {
+    const uint64_t target = targetFrames_();
     int sentThisTick = 0;
     while (framesSent_ + kFramesPerPacket <= target
            && sentThisTick < kMaxPacketsPerTick) {
-        sendAudioPacket_();
+        sendAudioPacket_(nextAudioPayload_());
         ++sentThisTick;
     }
+}
+
+// LF-1 TX: the sockets and RTSP keep-alives run independently during setup,
+// but no endpoint can advance its own audio or sync timer. All endpoints
+// receive the same timestamped ALAC payload, including any underrun padding.
+// Encryption counters, control channels and retransmit backlogs stay private
+// to each session. The host owns all rooms on one worker and never hot-joins.
+bool RaopSender::pumpGroup(std::span<RaopSender*> rooms) {
+    if (rooms.empty()) return false;
+    auto& lead = *rooms.front();
+    for (auto* room : rooms) {
+        if (!room->grouped_ || room->state_ != State::Streaming ||
+            !room->ap2_ || !room->ap2_->encryptAudio ||
+            room->framesSent_ != lead.framesSent_) return false;
+    }
+    const auto now = lead.now_();
+    if (!lead.nextGroupSync_) {
+        const auto anchor = ntp2ts(ntpNow_(), kRaopRate);
+        for (auto* room : rooms) {
+            room->clockStart_ = now;
+            room->startTs_ = anchor;
+            room->sendSyncPacket_(true);
+        }
+        lead.nextGroupSync_ = now + std::chrono::seconds(1);
+    }
+    const auto target = lead.targetFrames_();
+    for (int i = 0; i < kMaxPacketsPerTick && lead.framesSent_ + kFramesPerPacket <= target; ++i) {
+        const auto payload = lead.nextAudioPayload_();
+        for (auto* room : rooms) room->sendAudioPacket_(payload);
+    }
+    if (now >= *lead.nextGroupSync_) {
+        for (auto* room : rooms) room->sendSyncPacket_(false);
+        lead.nextGroupSync_ = now + std::chrono::seconds(1);
+    }
+    return true;
 }
 
 // #90, encode one frame of interleaved s16 stereo PCM as an UNCOMPRESSED ALAC
@@ -1992,11 +2035,24 @@ std::string RaopSender::encodeAlacFrame_(const int16_t* frames, int nFrames) {
     return out;
 }
 
-void RaopSender::sendAudioPacket_() {
+std::string RaopSender::nextAudioPayload_() {
     int16_t frames[kFramesPerPacket * kChannels];
     const auto read = fillFrames_(frames, kFramesPerPacket);
     if (ring_ && read < kFramesPerPacket) ++shortPackets_;
 
+    if (ap2_ && ap2_->encryptAudio) return encodeAlacFrame_(frames, kFramesPerPacket);
+    // AP1 RAOP announces L16 (RFC 3551), big-endian raw PCM.
+    std::string payload;
+    payload.reserve(kPayloadBytes);
+    for (int i = 0; i < kFramesPerPacket * kChannels; ++i) {
+        const uint16_t s = uint16_t(frames[i]);
+        payload += char(s >> 8);
+        payload += char(s & 0xFF);
+    }
+    return payload;
+}
+
+void RaopSender::sendAudioPacket_(const std::string& payload) {
     // 12-byte RTP header (big-endian, shared by AP1 + AP2).
     std::string header;
     header.reserve(12);
@@ -2005,22 +2061,6 @@ void RaopSender::sendAudioPacket_() {
     be16(header, seq_);
     be32(header, rtptime32_());
     be32(header, sessionId_);                 // SSRC = session id (pyatv)
-
-    // Payload:
-    //  * AP2 realtime (type 0x60) is HARDCODED ALAC on the receiver -> send an
-    //    uncompressed-ALAC frame (#90).
-    //  * AP1 RAOP announces L16 (RFC 3551) -> BIG-endian s16 raw PCM.
-    std::string payload;
-    if (ap2_ && ap2_->encryptAudio) {
-        payload = encodeAlacFrame_(frames, kFramesPerPacket);
-    } else {
-        payload.reserve(kPayloadBytes);
-        for (int i = 0; i < kFramesPerPacket * kChannels; ++i) {
-            const uint16_t s = uint16_t(frames[i]);
-            payload += char(s >> 8);
-            payload += char(s & 0xFF);
-        }
-    }
 
     // v0.66.x Phase 3, AP2 receivers get the payload ChaCha20-Poly1305
     // encrypted (AAD = header[4..12], trailing 8-byte nonce). AP1 = identity.

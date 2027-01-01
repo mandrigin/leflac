@@ -68,7 +68,7 @@ internal fun Print(
 
 @Composable
 internal fun Console(
-    status: Status, inputs: List<Input>, speaker: Speaker?, warning: String, pending: Boolean,
+    status: Status, inputs: List<Input>, speakers: List<Speaker>, warning: String, pending: Boolean,
     choose: (String) -> Unit, start: () -> Unit, stop: () -> Unit,
     depth: BufferDepth, setDepth: (BufferDepth) -> Unit,
     levels: Levels, setLevel: (Fader, Int) -> Unit
@@ -77,17 +77,17 @@ internal fun Console(
     val editable = !active && !pending
     val adjustable = editable || status.stage == Stage.LIVE
     val preview = status.stage == Stage.MONITOR
-    val ready = preview && editable && speaker != null && validSelection(inputs, Process.myUid())
+    val ready = preview && editable && validRooms(speakers) && validSelection(inputs, Process.myUid())
     val instruction = when {
         warning.isNotEmpty() -> warning
         status.stage == Stage.OPENING -> "Opening playback inputs"
         pending -> "Waiting for Android consent"
         status.message.isNotEmpty() -> status.message
-        status.stage == Stage.CONNECTING -> "Pairing with ${speaker?.name}"
+        status.stage == Stage.CONNECTING -> "Pairing with ${speakers.roomLabel}"
         status.stage == Stage.STOPPING -> "Releasing audio"
-        status.stage == Stage.LIVE -> "On air  /  ${speaker?.name}"
+        status.stage == Stage.LIVE -> "On air  /  ${speakers.roomLabel}"
         !preview -> "Select input A for a local preview"
-        speaker == null -> "Select an AirPlay speaker"
+        speakers.isEmpty() -> "Select an AirPlay speaker"
         else -> "Ready  /  hold TRANSMIT for 1 s"
     }
     BoxWithConstraints(Modifier.fillMaxSize().background(Ink).safeDrawingPadding(), contentAlignment = Alignment.Center) {
@@ -113,8 +113,13 @@ internal fun Console(
                 }
             }
             Column {
-                OutputKey(speaker, editable, { choose("OUT") }, maxOf(52.dp, 56.dp * unit))
-                VolumeFader(Fader.OUT, levels.out, adjustable && speaker != null, setLevel)
+                val group = speakers.size > 1
+                val mixing = group && status.stage == Stage.LIVE
+                OutputKey(speakers, editable || mixing, mixing, { choose(if (mixing) "MIX" else "OUT") },
+                    maxOf(52.dp, 56.dp * unit))
+                VolumeFader(Fader.OUT, levels.out, adjustable && speakers.isNotEmpty(), setLevel,
+                    label = if (group) "Master volume" else "Speaker volume",
+                    legend = if (group) "MASTER" else "VOL")
             }
             if (!wide) BufferSwitch(depth, editable, setDepth)
             if (active) {
@@ -256,13 +261,20 @@ private fun InputBay(
 }
 
 @Composable
-private fun OutputKey(speaker: Speaker?, enabled: Boolean, select: () -> Unit, height: Dp) {
-    HardKey("Output, ${speaker?.name ?: "choose AirPlay speaker"}", enabled, Color(0xFF303838), select,
+private fun OutputKey(speakers: List<Speaker>, enabled: Boolean, mixing: Boolean, select: () -> Unit, height: Dp) {
+    val route = when {
+        speakers.isEmpty() -> "Select speakers"
+        mixing -> "${speakers.roomLabel}  /  Levels"
+        speakers.size > 1 -> "${speakers.size}  /  " + speakers.joinToString(" + ") { it.name }
+        else -> speakers.roomLabel
+    }
+    val label = if (speakers.isEmpty()) "choose AirPlay speaker" else route
+    HardKey("Output, $label", enabled, Color(0xFF303838), select,
         Modifier.fillMaxWidth().height(height)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             Print("OUT", color = Cyan, size = 17, mono = false)
             Box(Modifier.padding(horizontal = 14.dp).width(1.dp).height(20.dp).background(Type))
-            Print(speaker?.name ?: "Select speaker", Modifier.weight(1f), color = Paper, size = 15, mono = false)
+            Print(route, Modifier.weight(1f), color = Paper, size = 15, mono = false)
             Canvas(Modifier.size(24.dp, 22.dp)) {
                 val pen = 1.7.dp.toPx()
                 drawLine(Cyan, Offset(0f, size.height / 2), Offset(size.width, size.height / 2), pen)
@@ -409,7 +421,7 @@ private fun ArmKey(enabled: Boolean, start: () -> Unit, modifier: Modifier) {
     }
     if (confirm && enabled) {
         Selector("Confirm transmission", { confirm = false }) {
-            Print("Share selected app playback with this speaker until you stop?", lines = 4, size = 14)
+            Print("Send selected app playback to every selected room until you stop?", lines = 4, size = 14)
             HardKey("Start transmission", true, Orange,
                 { confirm = false; transmit() }, Modifier.fillMaxWidth().height(58.dp)) {
                 Print("START TRANSMISSION", color = Ink, size = 16)

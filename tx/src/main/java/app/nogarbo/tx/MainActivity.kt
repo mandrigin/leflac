@@ -54,7 +54,8 @@ private fun MainActivity.Transmitter() {
     var request by remember { mutableStateOf<Patch?>(null) }
     var warning by remember { mutableStateOf("") }
     val sources = status.inputs
-    var receiver by remember { mutableStateOf<Speaker?>(null) }
+    var receivers by remember { mutableStateOf(status.speakers) }
+    val rooms = if (engaged) status.speakers else receivers
     var depth by rememberSaveable { mutableStateOf(BufferDepth.SHORT) }
     var levels by rememberSaveable { mutableStateOf(status.levels) }
     var wasEngaged by rememberSaveable { mutableStateOf(engaged) }
@@ -67,7 +68,7 @@ private fun MainActivity.Transmitter() {
         val patch = request
         request = null
         if (result.resultCode == Activity.RESULT_OK && result.data != null && patch != null) {
-            TxService.monitor(this, patch.sources, result.resultCode, result.data!!, patch.depth, patch.levels)
+            TxService.monitor(this, patch.sources, result.resultCode, result.data!!, patch.depth, patch.levels, receivers)
             if (TxService.status.value.stage == Stage.OPENING) rememberPick(patch.selected)
         } else warning = "Sharing cancelled. Output off."
     }
@@ -95,7 +96,7 @@ private fun MainActivity.Transmitter() {
 
     LaunchedEffect(engaged) { if (!engaged) picker = "" }
     if (powerSavingDisplay(status, picker.isEmpty())) return
-    Console(status, sources, if (routing) status.speaker else receiver,
+    Console(status, sources, rooms,
         warning = warning, pending = request != null || status.stage == Stage.OPENING,
         depth = if (routing) status.depth else depth, setDepth = { depth = it },
         levels = if (engaged) status.levels else levels,
@@ -108,18 +109,19 @@ private fun MainActivity.Transmitter() {
         choose = { picker = it; warning = "" },
         start = {
             if (monitoring && request == null && lifecycle.currentState == androidx.lifecycle.Lifecycle.State.RESUMED) {
-                receiver?.let { TxService.transmit(it, depth) }
+                TxService.transmit(rooms, depth)
             }
         },
         stop = { TxService.stop(this) })
-    if ((!engaged || monitoring) && picker.isNotEmpty()) {
+    if (picker == "MIX" && status.stage == Stage.LIVE) {
+        RoomMixer(status, close = { picker = "" }, trim = { room, value -> TxService.setTrim(room, value) },
+            master = { TxService.setLevel(Fader.OUT, it) }, stop = { TxService.stop(this) })
+    } else if ((!engaged || monitoring) && (picker == "A" || picker == "B" || picker == "OUT")) {
         val close = { picker = "" }
-        if (picker == "OUT") Speakers(this, close) {
-            if (receiver != it) {
-                levels = levels.copy(out = START_VOLUME)
-                TxService.setLevel(Fader.OUT, START_VOLUME)
-            }
-            receiver = it
+        if (picker == "OUT") Speakers(this, rooms, if (monitoring) status.levels else levels, close) { next, mix ->
+            receivers = next
+            levels = mix
+            TxService.selectRooms(next, mix)
             close()
         }
         else Sources(this, sources, if (picker == "A") 0 else 1, close) { selected ->

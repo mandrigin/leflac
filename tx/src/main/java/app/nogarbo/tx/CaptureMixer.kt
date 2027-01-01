@@ -1,5 +1,6 @@
 package app.nogarbo.tx
 
+import app.nogarbo.leflac.Speaker
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.abs
@@ -12,11 +13,45 @@ internal fun inputOrder(counts: Map<String, *>): Comparator<Input> =
         .thenBy { it.label.lowercase() }
 
 internal const val START_VOLUME = 25
+internal const val MAX_ROOMS = 4 // bounded per-session queues, matches pumpRooms()
 
-/** Only these three numbers survive activity recreation. No permission token
- * or selected package is saved by this object. */
-internal data class Levels(val a: Int = 100, val b: Int = 100, val out: Int = START_VOLUME) : java.io.Serializable {
-    init { require(a in 0..100 && b in 0..100 && out in 0..100) }
+internal val Speaker.endpoint get() = host to port
+
+internal fun validRooms(rooms: List<Speaker>): Boolean =
+    rooms.size in 1..MAX_ROOMS && rooms.distinctBy { it.endpoint }.size == rooms.size
+
+internal val List<Speaker>.roomLabel: String
+    get() = singleOrNull()?.name ?: "$size rooms"
+
+/** Store only the numbers. The immutable trim list follows the explicit OUT
+ * order, independent of subsequent network discovery and its ordering. */
+internal data class Levels(
+    val a: Int = 100, val b: Int = 100, val out: Int = START_VOLUME,
+    val trims: List<Int> = emptyList()
+) : java.io.Serializable {
+    init {
+        require(a in 0..100 && b in 0..100 && out in 0..100)
+        require(trims.size <= MAX_ROOMS && trims.all { it in 0..100 })
+    }
+
+    fun trim(room: Int) = trims.getOrNull(room) ?: 100
+    fun volume(room: Int) = (out * trim(room) + 50) / 100
+
+    fun setTrim(room: Int, value: Int): Levels {
+        require(room in 0 until MAX_ROOMS)
+        return copy(trims = List(maxOf(trims.size, room + 1)) {
+            if (it == room) value.coerceIn(0, 100) else trim(it)
+        })
+    }
+
+    // Never transfer another room's trim or raise a quiet master on re-patch.
+    fun route(old: List<Speaker>, next: List<Speaker>): Levels {
+        if (old == next) return this
+        return copy(out = minOf(out, START_VOLUME), trims = next.map { speaker ->
+            val oldIndex = old.indexOf(speaker)
+            if (oldIndex < 0) 100 else trim(oldIndex)
+        })
+    }
 
     fun set(fader: Fader, percent: Int): Levels {
         val gain = percent.coerceIn(0, 100)

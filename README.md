@@ -28,8 +28,9 @@ analysis, preferences and listening history stay on the phone.
 
 - **LF-1 OFF** is the default Makefile build. It has no network permissions.
 - **[LF-1 TX](docs/TX.md)** is a separate [experimental transmitter](https://github.com/mandrigin/leflac/releases/tag/tx-v0.1.1).
-  Preview up to two consenting playback sources and send the mix to one
-  AirPlay 2 speaker. Only TX requests Android playback capture.
+  Preview up to two consenting playback sources. The 0.1.2 source build
+  can send the mix to one to four AirPlay 2 speakers on a shared clock.
+  Only TX requests Android playback capture.
 - **LF-1 AP** adds an **OUT** button to the LF-1 strip. Tap it to discover
   speakers on your Wi-Fi and select one for playback. It sends only LE FLAC
   audio. See [AirPlay setup, limits and field checks](docs/AIRPLAY.md).

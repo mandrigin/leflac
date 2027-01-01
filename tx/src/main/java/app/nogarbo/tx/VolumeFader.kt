@@ -22,11 +22,14 @@ import kotlin.math.roundToInt
 
 /** A twenty-detent linear fader. Never couple the receiver setpoint to the PCM gains. */
 @Composable
-internal fun VolumeFader(fader: Fader, value: Int, enabled: Boolean, set: (Fader, Int) -> Unit) {
+internal fun VolumeFader(
+    fader: Fader, value: Int, enabled: Boolean, set: (Fader, Int) -> Unit,
+    label: String = if (fader == Fader.OUT) "Speaker volume" else "Input ${fader.name} gain",
+    legend: String = "VOL"
+) {
     val view = LocalView.current
     val level by rememberUpdatedState(value)
     val write by rememberUpdatedState(set)
-    val label = if (fader == Fader.OUT) "Speaker volume" else "Input ${fader.name} gain"
     fun move(request: Float): Boolean {
         val next = (request / 5).roundToInt().coerceIn(0, 20) * 5
         if (!enabled || level == next) return false
@@ -52,7 +55,7 @@ internal fun VolumeFader(fader: Fader, value: Int, enabled: Boolean, set: (Fader
             else -> false
         }
     }.focusable(enabled), verticalAlignment = Alignment.CenterVertically) {
-        if (fader == Fader.OUT) Print("VOL", Modifier.padding(end = 10.dp), color, 11)
+        if (fader == Fader.OUT) Print(legend, Modifier.padding(end = 10.dp), color, 11)
         Canvas(Modifier.weight(1f).fillMaxHeight()
             .pointerInput(enabled) {
                 if (enabled) detectTapGestures { point ->

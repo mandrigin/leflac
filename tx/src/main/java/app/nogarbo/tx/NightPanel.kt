@@ -54,7 +54,7 @@ internal fun MainActivity.powerSavingDisplay(status: Status, unobscured: Boolean
 @Composable
 internal fun NightPanel(status: Status, wake: () -> Unit, stop: () -> Unit) {
     val live = status.stage == Stage.LIVE
-    val name = status.speaker?.name
+    val name = status.speakers.takeIf { it.isNotEmpty() }?.roomLabel
     val color = if (live) Orange else Cyan
     var slot by remember { mutableIntStateOf(0) }
     LaunchedEffect(Unit) {

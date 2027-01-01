@@ -9,6 +9,8 @@ internal object NativeAirplay {
 
     external fun open(host: String, port: Int): Long
     external fun pump(session: Long): Int
+    // TX only. The first session owns the one attached PCM stream.
+    external fun pumpRooms(sessions: LongArray): Int
     external fun close(session: Long)
     external fun control(session: Long, seconds: Int, volume: Int)
     external fun health(session: Long, output: IntArray)

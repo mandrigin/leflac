@@ -75,7 +75,7 @@ struct Session {
         e.pinRequired = [this](const auto&) { state = -2; };
         return e;
     }
-    void pump() {
+    void prepare() {
         const int level = volume.exchange(-1);
         if (level >= 0) sender.setVolume(level);
         Ref next;
@@ -90,6 +90,9 @@ struct Session {
             if (current) sender.setInputFormat(current->rate);
         }
         sender.attachRing(current && current->playing ? &current->ring : nullptr);
+    }
+    void pump() {
+        prepare();
         const auto before = sender.shortPackets();
         loop.pump(sender, 20ms);
         if (current) {
@@ -134,6 +137,40 @@ Java_app_nogarbo_leflac_NativeAirplay_pump(JNIEnv*, jobject, jlong ptr) {
         return s.state;
     } catch (...) { return -1; }
 }
+
+#ifdef LF_TX
+// Connect all rooms in parallel without serial per-socket sleeps. The first
+// loop waits up to one packet; poll all others without blocking. No JNI
+// pointer is retained beyond this call. A failure aborts the whole group.
+extern "C" JNIEXPORT jint JNICALL
+Java_app_nogarbo_leflac_NativeAirplay_pumpRooms(JNIEnv* env, jobject, jlongArray handles) {
+    constexpr int maxRooms = 4;
+    const int count = env->GetArrayLength(handles);
+    if (count < 2 || count > maxRooms) return -1;
+    jlong ids[maxRooms];
+    env->GetLongArrayRegion(handles, 0, count, ids);
+    if (env->ExceptionCheck()) return -1;
+    try {
+        RaopSender* rooms[maxRooms];
+        bool ready = true;
+        for (int i = 0; i < count; ++i) {
+            if (!ids[i]) return -1;
+            auto& s = session(ids[i]);
+            rooms[i] = &s.sender;
+            s.sender.useSharedClock();
+            s.prepare();
+            if (s.state >= 0) s.loop.pump(s.sender, i == 0 ? 8ms : 0ms);
+            if (s.state < 0) return (s.state == -2 ? -101 : -1) - i;
+            if (s.state != 1) ready = false;
+        }
+        if (!ready) return 0;
+        const auto& current = session(ids[0]).current;
+        if (current && current->playing &&
+            !RaopSender::pumpGroup({rooms, static_cast<size_t>(count)})) return -1;
+        return 1;
+    } catch (...) { return -1; }
+}
+#endif
 
 extern "C" JNIEXPORT void JNICALL
 Java_app_nogarbo_leflac_NativeAirplay_close(JNIEnv*, jobject, jlong ptr) {

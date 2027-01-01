@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Modified by LE FLAC for PCM accounting and LF-1 TX shared-clock groups.
 #pragma once
 //
 // raop_sender.h -- the airplay sender state machine. this IS the recipe.
@@ -180,6 +181,12 @@ public:
     void tick();
     std::optional<Clock::time_point> nextDeadline() const;
 
+    // LF-1 TX: opt in before pumping the handshake. A fixed set of AP2
+    // senders shares a single PCM ring, ALAC encoder and presentation clock.
+    // Call pumpGroup only after all sessions report ready and PCM is primed.
+    void useSharedClock() { grouped_ = true; }
+    static bool pumpGroup(std::span<RaopSender*> rooms);
+
     // Test hook: substitute the clock the timers + pacer read.
     void setClock(std::function<Clock::time_point()> clock);
 
@@ -278,7 +285,9 @@ private:
 
     // Streaming
     void onPacerTick_();
-    void sendAudioPacket_();
+    std::string nextAudioPayload_();
+    void sendAudioPacket_(const std::string& payload);
+    uint64_t targetFrames_() const;
     std::string encodeAlacFrame_(const int16_t* frames, int nFrames);   // #90 ALAC, one 352-frame packet
     size_t fillFrames_(int16_t* dst, size_t want); // ring -> 44.1 kHz frames
     void sendSyncPacket_(bool first);
@@ -352,6 +361,8 @@ private:
     Timer_   pinTimeout_;    // on-screen-PIN wait watchdog (user-driven)
     Timer_   feedbackTimer_; // 25 s /feedback keep-alive (if supported)
     Clock::time_point clockStart_{};     // monotonic pacing reference
+    bool grouped_ = false;
+    std::optional<Clock::time_point> nextGroupSync_;
     uint64_t startTs_ = 0;       // NTP-derived start timestamp (pyatv model)
     uint64_t framesSent_ = 0;    // 44.1 kHz frames put on the wire
     uint32_t latency_ = 22050 + 44100;   // fixed RAOP latency (pyatv)
