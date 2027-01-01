@@ -85,9 +85,10 @@ internal fun Console(
         status.message.isNotEmpty() -> status.message
         status.stage == Stage.CONNECTING -> "Pairing with ${speakers.roomLabel}"
         status.stage == Stage.STOPPING -> "Releasing audio"
-        status.stage == Stage.LIVE -> "On air  /  ${speakers.roomLabel}"
+        status.stage == Stage.LIVE -> "${status.pcm.ifEmpty { "On air" }}  /  ${speakers.roomLabel}"
         !preview -> "Select input A for a local preview"
-        speakers.isEmpty() -> "Select an AirPlay speaker"
+        speakers.isEmpty() && status.pcm.isNotEmpty() -> "${status.pcm}  /  select OUT"
+        speakers.isEmpty() -> "Select an output"
         else -> "Ready  /  hold TRANSMIT for 1 s"
     }
     BoxWithConstraints(Modifier.fillMaxSize().background(Ink).safeDrawingPadding(), contentAlignment = Alignment.Center) {
@@ -154,7 +155,7 @@ internal fun Console(
                 Column(Modifier.weight(1f).then(column), verticalArrangement = Arrangement.SpaceBetween) {
                     head()
                     BufferSwitch(depth, editable, setDepth)
-                    SafetyPlate()
+                    SafetyPlate(inputs.size == 1 && inputs.first().direct)
                 }
                 Column(Modifier.weight(1f).then(column), verticalArrangement = Arrangement.SpaceBetween) { controls() }
             }
@@ -162,7 +163,7 @@ internal fun Console(
             Column(Modifier.widthIn(max = 520.dp).then(column), verticalArrangement = Arrangement.SpaceBetween) {
                 head()
                 controls()
-                SafetyPlate()
+                SafetyPlate(inputs.size == 1 && inputs.first().direct)
             }
         }
     }
@@ -185,7 +186,7 @@ private fun Nameplate(stage: Stage, pending: Boolean, settings: () -> Unit) {
         Print("LF-1 TX", size = 26, mono = false)
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
-            Print("AIRPLAY 2", size = 10)
+            Print("AIRPLAY / BT", size = 10)
             Print("TRANSMITTER", color = Type, size = 10)
         }
         val hot = stage == Stage.LIVE
@@ -210,7 +211,7 @@ private fun Nameplate(stage: Stage, pending: Boolean, settings: () -> Unit) {
 }
 
 @Composable
-private fun SafetyPlate() {
+private fun SafetyPlate(direct: Boolean) {
     Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Canvas(Modifier.size(30.dp, 23.dp)) {
             repeat(5) { x -> repeat(4) { y ->
@@ -220,8 +221,8 @@ private fun SafetyPlate() {
         }
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
-            Print("NO MIC  /  SCREEN STAYS ON WHILE TX OPEN", size = 10, lines = 2)
-            Print("Stops on lock or 60 s of silence", color = Type, size = 12, bold = false, lines = 2)
+            Print(if (direct) "DIRECT  /  NO SCREEN SHARING" else "NO MIC  /  SCREEN STAYS ON WHILE SHARING", size = 10, lines = 2)
+            Print(if (direct) "Lock OK · stops after 60 s of silence" else "Stops on lock or 60 s of silence", color = Type, size = 12, bold = false, lines = 2)
         }
     }
 }
@@ -270,7 +271,7 @@ private fun OutputKey(speakers: List<Speaker>, enabled: Boolean, mixing: Boolean
         speakers.size > 1 -> "${speakers.size}  /  " + speakers.joinToString(" + ") { it.name }
         else -> speakers.roomLabel
     }
-    val label = if (speakers.isEmpty()) "choose AirPlay speaker" else route
+    val label = if (speakers.isEmpty()) "choose Bluetooth or AirPlay speaker" else route
     HardKey("Output, $label", enabled, Color(0xFF303838), select,
         Modifier.fillMaxWidth().height(height)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {

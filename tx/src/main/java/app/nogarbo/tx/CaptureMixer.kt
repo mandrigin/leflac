@@ -5,7 +5,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.abs
 
-data class Input(val pkg: String, val label: String, val uid: Int)
+data class Input(val pkg: String, val label: String, val uid: Int, val direct: Boolean = false)
 
 internal fun inputOrder(counts: Map<String, *>): Comparator<Input> =
     compareByDescending<Input> { counts[it.pkg] as? Int ?: 0 }
@@ -15,10 +15,15 @@ internal fun inputOrder(counts: Map<String, *>): Comparator<Input> =
 internal const val START_VOLUME = 25
 internal const val MAX_ROOMS = 4 // bounded per-session queues, matches pumpRooms()
 
-internal val Speaker.endpoint get() = host to port
+internal val Speaker.isBluetooth get() = bluetoothId != null
+internal val Speaker.endpoint get() = bluetoothId?.let { "bt:$it" } ?: "ap:$host:$port"
 
 internal fun validRooms(rooms: List<Speaker>): Boolean =
-    rooms.size in 1..MAX_ROOMS && rooms.distinctBy { it.endpoint }.size == rooms.size
+    rooms.size in 1..MAX_ROOMS && rooms.distinctBy { it.endpoint }.size == rooms.size &&
+        rooms.count { it.isBluetooth } <= 1 && rooms.all {
+            if (it.isBluetooth) it.bluetoothId!! > 0 && it.host.isEmpty() && it.port == 0
+            else it.host.isNotBlank() && it.port in 1..65535
+        }
 
 internal val List<Speaker>.roomLabel: String
     get() = singleOrNull()?.name ?: "$size rooms"
@@ -27,11 +32,13 @@ internal val List<Speaker>.roomLabel: String
  * order, independent of subsequent network discovery and its ordering. */
 internal data class Levels(
     val a: Int = 100, val b: Int = 100, val out: Int = START_VOLUME,
-    val trims: List<Int> = emptyList()
+    val trims: List<Int> = emptyList(),
+    val bluetoothOffsetMs: Int = 0
 ) : java.io.Serializable {
     init {
         require(a in 0..100 && b in 0..100 && out in 0..100)
         require(trims.size <= MAX_ROOMS && trims.all { it in 0..100 })
+        require(bluetoothOffsetMs in -500..500)
     }
 
     fun trim(room: Int) = trims.getOrNull(room) ?: 100
@@ -47,10 +54,13 @@ internal data class Levels(
     // Never transfer another room's trim or raise a quiet master on re-patch.
     fun route(old: List<Speaker>, next: List<Speaker>): Levels {
         if (old == next) return this
-        return copy(out = minOf(out, START_VOLUME), trims = next.map { speaker ->
-            val oldIndex = old.indexOf(speaker)
-            if (oldIndex < 0) 100 else trim(oldIndex)
-        })
+        val bluetooth = next.firstOrNull { it.isBluetooth }
+        return copy(out = minOf(out, START_VOLUME),
+            bluetoothOffsetMs = if (bluetooth != null && bluetooth in old) bluetoothOffsetMs else 0,
+            trims = next.map { speaker ->
+                val oldIndex = old.indexOf(speaker)
+                if (oldIndex < 0) 100 else trim(oldIndex)
+            })
     }
 
     fun set(fader: Fader, percent: Int): Levels {
@@ -74,7 +84,8 @@ internal enum class BufferDepth(val ms: Int) {
 }
 
 internal fun validSelection(inputs: List<Input>, self: Int): Boolean =
-    inputs.size in 1..2 && inputs.all { it.pkg.isNotBlank() && it.uid > 0 && it.uid != self } &&
+    inputs.size in 1..2 && inputs.count { it.direct } <= 1 &&
+        inputs.all { it.pkg.isNotBlank() && it.uid > 0 && it.uid != self } &&
         inputs.distinctBy { it.pkg }.size == inputs.size && inputs.distinctBy { it.uid }.size == inputs.size
 
 /**

@@ -64,7 +64,7 @@ internal fun DisplaySettings(
             Choices(listOf("CLEAN", "GLITCH"), if (settings.glitch) "GLITCH" else "CLEAN") {
                 change(settings.copy(glitch = it == "GLITCH"))
             }
-            Print("Automatic after 30 seconds in preview or on air. Locking the phone ends sharing.",
+            Print("Automatic after 30 seconds. Only LF-1 Direct alone can continue when locked.",
                 color = Ink, size = 12, lines = 4)
             HardKey("Show standby", true, Orange, show, Modifier.fillMaxWidth().height(56.dp)) {
                 Print("SHOW STANDBY", color = Ink, size = 15, mono = false)

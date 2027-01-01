@@ -20,8 +20,10 @@ import android.net.InetAddresses
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
+import android.os.ParcelFileDescriptor
 import android.os.Process
 import app.nogarbo.leflac.Speaker
+import app.nogarbo.direct.PcmPort
 import java.net.Inet4Address
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
@@ -48,11 +50,12 @@ internal data class Status(
     val message: String = "",
     val startedMs: Long = 0L,
     val depth: BufferDepth = BufferDepth.SHORT,
-    val levels: Levels = Levels()
+    val levels: Levels = Levels(),
+    val pcm: String = ""
 )
 
 class TxService : Service() {
-    private data class Request(val consent: Intent)
+    private data class Request(val consent: Intent?)
 
     internal companion object {
         private const val START = "app.nogarbo.tx.START"
@@ -67,26 +70,29 @@ class TxService : Service() {
         // nor replaying an Intent can re-arm a previous capture session.
         private var pending: Request? = null
 
-        fun monitor(context: Context, inputs: List<Input>, resultCode: Int, data: Intent, depth: BufferDepth,
+        fun monitor(context: Context, inputs: List<Input>, resultCode: Int, data: Intent?, depth: BufferDepth,
                     levels: Levels, speakers: List<Speaker>) {
             check(Looper.myLooper() == Looper.getMainLooper())
-            if (state.value.stage != Stage.OFF && state.value.stage != Stage.ERROR) return
-            if (resultCode != Activity.RESULT_OK || !validSelection(inputs, Process.myUid())) {
+            val upgrade = state.value.stage == Stage.MONITOR && state.value.inputs.all { it.direct }
+            if (!upgrade && state.value.stage != Stage.OFF && state.value.stage != Stage.ERROR) return
+            val capture = inputs.any { !it.direct }
+            if ((capture && (data == null || resultCode != Activity.RESULT_OK)) || !validSelection(inputs, Process.myUid())) {
                 state.value = Status(Stage.ERROR, message = "Select an app and grant playback access")
                 return
             }
             val notifications = context.getSystemService(NotificationManager::class.java)!!
             notifications.createNotificationChannel(
-                NotificationChannel(CHANNEL, "AirPlay transmission", NotificationManager.IMPORTANCE_LOW)
+                NotificationChannel(CHANNEL, "Audio transmission", NotificationManager.IMPORTANCE_LOW)
             )
             if (!notifications.visible() ||
                 context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED ||
-                context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                (capture && context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)) {
                 state.value = Status(Stage.ERROR, message = "Enable playback and TX notification permissions")
                 return
             }
             pending = Request(data)
             state.value = Status(Stage.OPENING, inputs.toList(), speakers.toList(), depth = depth, levels = levels)
+            if (upgrade) return
             try {
                 context.startForegroundService(Intent(context, TxService::class.java).setAction(START))
             } catch (_: RuntimeException) {
@@ -100,6 +106,7 @@ class TxService : Service() {
                 (getNotificationChannel(CHANNEL)?.importance ?: 0) > NotificationManager.IMPORTANCE_NONE
 
         private fun validSpeaker(speaker: Speaker): Boolean {
+            if (speaker.isBluetooth) return speaker.bluetoothId!! > 0 && speaker.host.isEmpty() && speaker.port == 0
             if (!InetAddresses.isNumericAddress(speaker.host) || speaker.port !in 1..65535) return false
             val ip = InetAddresses.parseNumericAddress(speaker.host)
             return ip is Inet4Address && !ip.isLoopbackAddress && !ip.isAnyLocalAddress && !ip.isMulticastAddress
@@ -118,6 +125,14 @@ class TxService : Service() {
             state.update {
                 if (it.stage != Stage.MONITOR) it
                 else it.copy(speakers = speakers.toList(), levels = levels)
+            }
+        }
+
+        fun setBluetoothOffset(ms: Int) {
+            state.update {
+                if (it.stage == Stage.LIVE && it.speakers.any { s -> s.isBluetooth } && it.speakers.size > 1)
+                    it.copy(levels = it.levels.copy(bluetoothOffsetMs = ms.coerceIn(-500, 500)))
+                else it
             }
         }
 
@@ -163,7 +178,7 @@ class TxService : Service() {
     private var projection: MediaProjection? = null
     private var screenWatching = false
     private val callback = object : MediaProjection.Callback() {
-        override fun onStop() = stopCapture()
+        override fun onStop() { if (projection != null) stopCapture() }
     }
     private val screen = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) = stopCapture()
@@ -186,44 +201,84 @@ class TxService : Service() {
         worker = scope.launch(start = CoroutineStart.UNDISPATCHED) {
             var finalStatus = Status()
             try {
-                startForeground(NOTICE, notice(state.value), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
-                verify(state.value.inputs)
-                registerReceiver(screen, IntentFilter(Intent.ACTION_SCREEN_OFF), RECEIVER_NOT_EXPORTED)
-                screenWatching = true
-                val grant = getSystemService(MediaProjectionManager::class.java)!!
-                    .getMediaProjection(Activity.RESULT_OK, request.consent)
-                    ?: error("Playback access denied")
-                projection = grant
-                grant.registerCallback(callback, Handler(mainLooper))
-                withContext(Dispatchers.IO) {
-                    val relay = PlaybackRelay(AppPlaybackInputs(grant))
-                    // Rebuild UID filters on changes. The same single-use
-                    // projection owns the whole session. Preview PCM is
-                    // discarded and cannot enter the sender's pre-roll.
+                // Configure projection only for non-deck inputs. Adding the
+                // first such input requires a fresh Android grant.
+                var token = request.consent
+                var relay: PlaybackRelay? = null
+                var previewLink: ParcelFileDescriptor? = null
+                // A virtual output has no AudioTrack wake lock. Renew only from
+                // the active worker, with a hard expiry if it ever stalls.
+                val wake = getSystemService(PowerManager::class.java)!!
+                    .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "LF1:Direct")
+                    .apply { setReferenceCounted(false) }
+                var renewAt = 0L
+                fun checkSession(inputs: List<Input>) {
+                    verify(inputs)
+                    val now = android.os.SystemClock.elapsedRealtime()
+                    if (inputs.any { !it.direct }) {
+                        if (wake.isHeld) wake.release()
+                        renewAt = 0L
+                    } else if (now >= renewAt) {
+                        wake.acquire(90_000)
+                        renewAt = now + 45_000
+                    }
+                }
+                try {
                     while (state.value.stage == Stage.OPENING) {
                         val patch = state.value
-                        verify(patch.inputs)
-                        notifications.notify(NOTICE, notice(patch))
-                        relay.preview(patch.inputs, { verify(patch.inputs) }, { state.value }) { peaks, message ->
-                            state.update {
-                                if (it.inputs == patch.inputs && (it.stage == Stage.OPENING || it.stage == Stage.MONITOR))
-                                    it.copy(stage = Stage.MONITOR, peaks = peaks, message = message)
-                                else it
+                        val capture = patch.inputs.any { !it.direct }
+                        val direct = patch.inputs.any { it.direct }
+                        val type = (if (capture) ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION else 0) or
+                            (if (direct) ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK else 0)
+                        if (!capture) releaseProjection()
+                        startForeground(NOTICE, notice(patch), type)
+                        checkSession(patch.inputs)
+                        if (capture && projection == null) {
+                            val consent = token ?: pending?.consent ?: error("Select the app and share playback again")
+                            token = null
+                            pending = null
+                            registerReceiver(screen, IntentFilter(Intent.ACTION_SCREEN_OFF), RECEIVER_NOT_EXPORTED)
+                            screenWatching = true
+                            projection = getSystemService(MediaProjectionManager::class.java)!!
+                                .getMediaProjection(Activity.RESULT_OK, consent) ?: error("Playback access denied")
+                            projection!!.registerCallback(callback, Handler(mainLooper))
+                        }
+                        val records = projection?.let { AppPlaybackInputs(it) }
+                        val source = if (direct) DirectInputs(applicationContext, records,
+                            connecting = { state.value.stage == Stage.CONNECTING },
+                            hold = { previewLink = it },
+                            format = { format -> state.update { it.copy(pcm = format) } })
+                        else requireNotNull(records)
+                        val current = PlaybackRelay(source, applicationContext)
+                        relay = current
+                        withContext(Dispatchers.IO) {
+                            current.preview(patch.inputs, { checkSession(patch.inputs) }, { state.value }) { peaks, message ->
+                                state.update {
+                                    if (it.inputs == patch.inputs && (it.stage == Stage.OPENING || it.stage == Stage.MONITOR))
+                                        it.copy(stage = Stage.MONITOR, peaks = peaks, message = message)
+                                    else it
+                                }
                             }
                         }
                     }
                     val live = state.value
-                    if (live.stage != Stage.CONNECTING) return@withContext
+                    if (live.stage != Stage.CONNECTING) return@launch
                     notifications.notify(NOTICE, notice(live))
-                    relay.run(live.inputs, live.speakers, live.depth,
-                        verify = { verify(live.inputs) },
-                        levels = { state.value.levels }
-                    ) { start, peaks, message ->
-                        state.update { snapshot ->
-                            if (snapshot.stage != Stage.CONNECTING && snapshot.stage != Stage.LIVE) snapshot
-                            else snapshot.copy(stage = Stage.LIVE, startedMs = start, peaks = peaks, message = message)
+                    val current = requireNotNull(relay)
+                    withContext(Dispatchers.IO) {
+                        current.run(live.inputs, live.speakers, live.depth,
+                            verify = { checkSession(live.inputs) },
+                            levels = { state.value.levels }
+                        ) { start, peaks, message ->
+                            state.update { snapshot ->
+                                if (snapshot.stage != Stage.CONNECTING && snapshot.stage != Stage.LIVE) snapshot
+                                else snapshot.copy(stage = Stage.LIVE, startedMs = start, peaks = peaks, message = message)
+                            }
                         }
                     }
+                } finally {
+                    if (wake.isHeld) wake.release()
+                    previewLink?.close()
                 }
             } catch (_: CancellationException) {
                 // Explicit STOP, task removal, lock screen or revoked consent.
@@ -231,17 +286,20 @@ class TxService : Service() {
                 finalStatus = Status(Stage.ERROR, message = "Grant playback and notification access again")
             } catch (failure: IllegalStateException) {
                 finalStatus = Status(Stage.ERROR, message = failure.message ?: "Transmission stopped")
+            } catch (_: java.io.IOException) {
+                finalStatus = Status(Stage.ERROR, message = "LF-1 Direct disconnected")
             } catch (_: RuntimeException) {
                 finalStatus = Status(Stage.ERROR, message = "App playback capture unavailable")
             } catch (_: LinkageError) {
                 finalStatus = Status(Stage.ERROR, message = "AirPlay engine unavailable")
             } finally {
+                pending = null
                 releaseProjection()
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 // Revoking the projection can make the final read return
                 // ERROR_DEAD_OBJECT while the worker is being cancelled.
                 state.value = when {
-                    !unlocked() -> Status(message = "Sharing ended · phone locked")
+                    !unlocked() && state.value.inputs.any { !it.direct } -> Status(message = "Sharing ended · phone locked")
                     state.value.stage == Stage.STOPPING -> Status()
                     else -> finalStatus
                 }
@@ -255,15 +313,19 @@ class TxService : Service() {
         !getSystemService(KeyguardManager::class.java)!!.isDeviceLocked
 
     private fun verify(inputs: List<Input>) {
-        check(checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+        val capture = inputs.any { !it.direct }
+        if (capture) check(checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
             "Grant playback access"
         }
         check(checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED &&
             notifications.visible()) {
             "Enable TX notifications to transmit"
         }
-        if (!unlocked()) throw CancellationException("Phone locked")
+        if (capture && !unlocked()) throw CancellationException("Phone locked")
         for (input in inputs) {
+            if (input.direct) check(input.pkg == PcmPort.DECK && PcmPort.available(this)) {
+                "Update LF-1 OFF to use Direct"
+            }
             val info = try {
                 packageManager.getPackageInfo(input.pkg, PackageManager.PackageInfoFlags.of(0))
             } catch (_: PackageManager.NameNotFoundException) {
@@ -286,7 +348,7 @@ class TxService : Service() {
         return Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_tx)
             .setContentTitle(if (request.stage == Stage.CONNECTING || request.stage == Stage.LIVE)
-                "AirPlay · ${request.speakers.roomLabel}" else "TX · Local preview · Output off")
+                "TX · ${request.speakers.roomLabel}" else "TX · Local preview · Output off")
             .setContentText(request.inputs.joinToString(" + ") { it.label })
             .setOnlyAlertOnce(true)
             .setContentIntent(show)

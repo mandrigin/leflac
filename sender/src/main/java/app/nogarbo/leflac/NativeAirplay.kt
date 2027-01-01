@@ -2,7 +2,11 @@ package app.nogarbo.leflac
 
 import java.nio.ByteBuffer
 
-internal data class Speaker(val name: String, val host: String, val port: Int, val model: String = "")
+internal data class Speaker(
+    val name: String, val host: String, val port: Int, val model: String = "",
+    // TX only. Android audio port IDs are valid for the current connection.
+    val bluetoothId: Int? = null
+)
 
 internal object NativeAirplay {
     init { System.loadLibrary("leairplay") }

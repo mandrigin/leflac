@@ -29,7 +29,7 @@ import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 import kotlin.random.Random
 
-// Only change this window. A lock or a revoked projection still ends the session.
+// Only projection needs the display awake. Direct accepts a real lock.
 @Composable
 internal fun MainActivity.powerSavingDisplay(
     status: Status, unobscured: Boolean, settings: NightSettings = NightSettings(),
@@ -38,9 +38,10 @@ internal fun MainActivity.powerSavingDisplay(
     val stage = status.stage
     val touch = lastTouch
     var dark by remember(stage, unobscured, manual) { mutableStateOf(manual) }
-    DisposableEffect(stage.active) {
+    val keepAwake = stage.active && status.inputs.any { !it.direct }
+    DisposableEffect(keepAwake) {
         val flag = WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
-        if (stage.active) window.addFlags(flag)
+        if (keepAwake) window.addFlags(flag)
         onDispose { window.clearFlags(flag) }
     }
     LaunchedEffect(stage, touch, unobscured, dark) {

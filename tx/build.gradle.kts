@@ -12,8 +12,8 @@ android {
         applicationId = "app.nogarbo.tx"
         minSdk = 34
         targetSdk = 36
-        versionCode = 4
-        versionName = "0.1.3"
+        versionCode = 5
+        versionName = "0.1.4"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         externalNativeBuild.cmake.arguments += "-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON"
     }
@@ -26,6 +26,8 @@ android {
         path = file("src/main/cpp/CMakeLists.txt")
         version = "3.22.1"
     }
+    sourceSets["main"].java.srcDir("../direct/src/main/java")
+
     buildTypes {
         release {
             if (providers.gradleProperty("sideload").orNull == "true") {

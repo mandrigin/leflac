@@ -70,6 +70,7 @@ internal class OutputRouter(private val context: Context, private val player: ()
 
     // MediaController extrapolates between session updates. During the RTP
     // lead-in use the actual renderer clock for the pre-analysed visuals.
+    fun manageFocus() = true
     fun remotePositionMs(): Long? = if (active != null) player().currentPosition else null
 
     fun select(speaker: Speaker?) {

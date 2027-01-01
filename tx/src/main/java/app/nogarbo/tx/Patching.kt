@@ -75,7 +75,7 @@ internal fun Sources(
         }
     }
     Selector(if (index == 0) "INPUT  A" else "INPUT  B", close) {
-        Print("Select an app to preview locally after Android consent. Only apps allowing capture produce sound.", color = Type, size = 12, lines = 4)
+        Print("LF-1 Direct uses private PCM. Other apps require Android sharing consent and must allow capture.", color = Type, size = 12, lines = 4)
         BasicTextField(search, { search = it }, Modifier.fillMaxWidth().border(1.dp, Seam).padding(12.dp)
             .semantics { contentDescription = "Filter apps" }, singleLine = true, cursorBrush = SolidColor(Ink),
             textStyle = TextStyle(color = Ink, fontFamily = FontFamily.Monospace, fontSize = 15.sp),
@@ -93,7 +93,7 @@ internal fun Sources(
                 item { Print(if (apps == null) "Loading apps…" else "No matching apps", color = Type) }
             }
             items(choices, key = { it.pkg }) { input ->
-                Choice(input.label, input.pkg) {
+                Choice(input.label, if (input.direct) "PCM  /  NO SCREEN SHARING" else input.pkg) {
                     keyboard?.hide()
                     selected(input)
                 }
@@ -110,7 +110,9 @@ internal fun Speakers(
     var failed by remember { mutableStateOf(false) }
     val devices by remember(context) { speakers(context).catch { failed = true } }
         .collectAsStateWithLifecycle(initialValue = emptyList())
-    RoomSelector(devices, failed, selected, levels, close, apply)
+    val wireless by remember(context) { bluetoothRooms(context).catch { emit(emptyList()) } }
+        .collectAsStateWithLifecycle(initialValue = emptyList())
+    RoomSelector(wireless + devices, failed, selected, levels, close, apply)
 }
 
 // The draft is isolated from both service and NSD. Reordering, disappearing
@@ -122,25 +124,29 @@ internal fun RoomSelector(
 ) {
     var rooms by remember { mutableStateOf(selected) }
     var adjustments by remember { mutableStateOf(emptyMap<Speaker, Int>()) }
+    var calibration by remember { mutableStateOf(emptyMap<Speaker, Int>()) }
     val haptic = LocalHapticFeedback.current
     val route = levels.route(selected, rooms)
-    val mix = route.copy(trims = rooms.mapIndexed { i, speaker -> adjustments[speaker] ?: route.trim(i) })
+    val bt = rooms.firstOrNull { it.isBluetooth }
+    val mix = route.copy(trims = rooms.mapIndexed { i, speaker -> adjustments[speaker] ?: route.trim(i) },
+        bluetoothOffsetMs = bt?.let { calibration[it] } ?: route.bluetoothOffsetMs)
     val available = rooms.all { it in devices }
     val choices = (selected + devices + rooms).distinct().filter { it in devices || it in rooms }
-    Selector("OUT  /  AIRPLAY 2", close) {
+    Selector("OUT  /  AIRPLAY + BT", close) {
         Print(when {
-            failed -> "Discovery failed. Check Wi-Fi and reopen OUT."
-            !available -> "Waiting for a selected speaker. Remove it or wait for Wi-Fi."
-            devices.isEmpty() -> "Scanning local Wi-Fi for speakers…"
-            else -> "Select up to $MAX_ROOMS rooms. Trim scales the master level."
-        }, color = Type, size = 12, lines = 3)
+            !available -> "Waiting for a selected output. Reconnect it or remove it."
+            bt != null -> "Already playing on Bluetooth? Select AirPlay only to avoid echo. Use LF Direct for a timed copy."
+            failed -> "AirPlay scan failed. Connect Bluetooth audio in Android settings."
+            devices.isEmpty() -> "Scanning Wi-Fi. Connect Bluetooth audio in Android settings."
+            else -> "Up to $MAX_ROOMS outputs, including one connected Bluetooth device."
+        }, color = Type, size = 12, lines = 4)
         LazyColumn(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(5.dp)) {
             // A discovery callback may reorder the list mid-drag. Keep
             // Compose gesture state attached to the same endpoint.
-            items(choices, key = { "${it.host}:${it.port}/${it.name}" }) { speaker ->
+            items(choices, key = { "${it.endpoint}/${it.name}/${it.model}" }) { speaker ->
                 val index = rooms.indexOf(speaker)
                 val checked = index >= 0
-                val enabled = checked || rooms.size < MAX_ROOMS && rooms.none { it.endpoint == speaker.endpoint }
+                val enabled = checked || validRooms(rooms + speaker)
                 Column {
                     Row(Modifier.fillMaxWidth().background(if (enabled) Ink else Type, RoundedCornerShape(15.dp))
                         .toggleable(checked, enabled, Role.Checkbox) {
@@ -152,18 +158,26 @@ internal fun RoomSelector(
                             if (checked) Cyan else Paper, 18)
                         Column(Modifier.weight(1f)) {
                             Print(speaker.name, color = Paper, size = 16, mono = false)
-                            Print(if (speaker in devices) speaker.host else "OFFLINE", color = Cyan, size = 10)
+                            Print(when {
+                                speaker !in devices -> "OFFLINE"
+                                speaker.isBluetooth -> "BLUETOOTH  /  ${speaker.model}"
+                                else -> "AIRPLAY  /  ${speaker.host}"
+                            }, color = Cyan, size = 10)
                         }
                         if (checked) Print("${mix.volume(index)}%", color = Cyan, size = 15)
                     }
                     if (checked && rooms.size > 1) RoomTrim(speaker, mix.trim(index)) {
                         adjustments = adjustments + (speaker to it)
                     }
+                    if (checked && speaker.isBluetooth && rooms.size > 1) {
+                        BluetoothTiming(mix.bluetoothOffsetMs) { calibration = calibration + (speaker to it) }
+                    }
                 }
             }
         }
         val clear = rooms.isEmpty()
-        HardKey(if (clear) "Clear output" else "Apply output", available && (selected.isNotEmpty() || !clear),
+        HardKey(if (clear) "Clear output" else "Apply output",
+            if (clear) selected.isNotEmpty() else available && validRooms(rooms),
             if (available && !clear) Orange else Paper, {
                 // A lone receiver has one direct volume. Fold any retained
                 // trim into it, avoiding a hidden attenuation or a mute.
@@ -182,10 +196,13 @@ private fun RoomTrim(room: Speaker, value: Int, set: (Int) -> Unit) {
 
 @Composable
 internal fun RoomMixer(
-    status: Status, close: () -> Unit, trim: (Int, Int) -> Unit, master: (Int) -> Unit, stop: () -> Unit
+    status: Status, close: () -> Unit, trim: (Int, Int) -> Unit, master: (Int) -> Unit, stop: () -> Unit,
+    offset: (Int) -> Unit = {}
 ) {
     Selector("ON AIR  /  LEVELS", close, dismiss = "Done") {
-        Print("Route locked. Each trim scales the master.", color = Type, size = 12, lines = 2)
+        Print(if (status.speakers.any { it.isBluetooth })
+            "Route locked. BT timing changes may skip or pause briefly."
+        else "Route locked. Each trim scales the master.", color = Type, size = 12, lines = 3)
         VolumeFader(Fader.OUT, status.levels.out, true, { _, next -> master(next) }, "Master volume", "MASTER")
         LazyColumn(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(5.dp)) {
             items(status.speakers.size) { i ->
@@ -199,6 +216,9 @@ internal fun RoomMixer(
                         Print("${status.levels.volume(i)}%", color = Cyan, size = 15)
                     }
                     RoomTrim(speaker, status.levels.trim(i)) { trim(i, it) }
+                    if (speaker.isBluetooth && status.speakers.size > 1) {
+                        BluetoothTiming(status.levels.bluetoothOffsetMs, offset)
+                    }
                 }
             }
         }

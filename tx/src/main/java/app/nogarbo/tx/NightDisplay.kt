@@ -73,7 +73,7 @@ internal class NightDisplay(phosphor: Phosphor) {
         }
     }
 
-    private fun Canvas.orbit(second: Long, live: Boolean) {
+    private fun Canvas.orbit(second: Long, live: Boolean, bt: Boolean) {
         withTranslation(150f, 70f) {
             ticks(60, 65f, 6f)
             drawCircle(0f, 0f, 53f, ink(blue, 1f))
@@ -105,9 +105,9 @@ internal class NightDisplay(phosphor: Phosphor) {
         label("16", 4f, 69f, 14f)
         label("BIT", 4f, 83f, 9f)
         drawLine(4f, 93f, 22f, 93f, ink(red, 2f))
-        label(if (live) "ALAC" else "LOCAL", 296f, 54f, 10f, align = Paint.Align.RIGHT)
-        label(if (live) "44.1" else "OUT", 296f, 69f, 14f, align = Paint.Align.RIGHT)
-        label(if (live) "kHz" else "OFF", 296f, 83f, 9f, align = Paint.Align.RIGHT)
+        label(if (!live) "LOCAL" else if (bt) "BT" else "ALAC", 296f, 54f, 10f, align = Paint.Align.RIGHT)
+        label(if (live && !bt) "44.1" else "OUT", 296f, 69f, 14f, align = Paint.Align.RIGHT)
+        label(if (!live) "OFF" else if (bt) "ON" else "kHz", 296f, 83f, 9f, align = Paint.Align.RIGHT)
         repeat(5) { drawLine(295f - it * 4, 90f, 295f - it * 4, 96f, ink(red, 1.6f)) }
     }
 
@@ -221,12 +221,13 @@ internal class NightDisplay(phosphor: Phosphor) {
         val count = status.speakers.size
         label(when {
             !live -> "LOCAL"
+            status.speakers.any { it.isBluetooth } -> if (count == 1) "BT" else "${count - 1} AP+BT"
             count == 1 -> "1 ROOM"
             else -> "$count ROOMS"
         }, 297f, 11f, 12f, align = Paint.Align.RIGHT)
         val compact = face == Face.RELAY
         if (!compact) withTranslation(0f, 27f) {
-            if (face == Face.TAPE) tape(seconds) else orbit(seconds, live)
+            if (face == Face.TAPE) tape(seconds) else orbit(seconds, live, status.speakers.singleOrNull()?.isBluetooth == true)
         }
         val scale = if (compact) .90f else 1.075f
         withTranslation((300f - scale * 209f) / 2f, if (compact) 28f else 185f) {

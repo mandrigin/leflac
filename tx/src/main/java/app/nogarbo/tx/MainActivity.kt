@@ -19,6 +19,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.nogarbo.leflac.Speaker
+import app.nogarbo.direct.PcmPort
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -41,7 +42,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private data class Patch(val sources: List<Input>, val selected: Input, val depth: BufferDepth, val levels: Levels)
+private data class Patch(val previous: List<Input>, val sources: List<Input>, val selected: Input, val depth: BufferDepth, val levels: Levels)
 
 @Composable
 private fun MainActivity.Transmitter() {
@@ -67,7 +68,8 @@ private fun MainActivity.Transmitter() {
     val grant = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val patch = request
         request = null
-        if (result.resultCode == Activity.RESULT_OK && result.data != null && patch != null) {
+        if (result.resultCode == Activity.RESULT_OK && result.data != null && patch != null &&
+            patch.previous == TxService.status.value.inputs) {
             TxService.monitor(this, patch.sources, result.resultCode, result.data!!, patch.depth, patch.levels, receivers)
             if (TxService.status.value.stage == Stage.OPENING) rememberPick(patch.selected)
         } else warning = "Sharing cancelled. Output off."
@@ -77,6 +79,13 @@ private fun MainActivity.Transmitter() {
         if (!getSystemService(NotificationManager::class.java)!!.areNotificationsEnabled()) {
             request = null
             warning = "Enable TX notifications to keep Stop available."
+            return
+        }
+        val patch = request ?: return
+        if (patch.sources.all { it.direct }) {
+            request = null
+            TxService.monitor(this, patch.sources, Activity.RESULT_OK, null, patch.depth, patch.levels, receivers)
+            if (TxService.status.value.stage == Stage.OPENING) rememberPick(patch.selected)
             return
         }
         try {
@@ -122,7 +131,8 @@ private fun MainActivity.Transmitter() {
         stop = { TxService.stop(this) })
     if (picker == "MIX" && status.stage == Stage.LIVE) {
         RoomMixer(status, close = { picker = "" }, trim = { room, value -> TxService.setTrim(room, value) },
-            master = { TxService.setLevel(Fader.OUT, it) }, stop = { TxService.stop(this) })
+            master = { TxService.setLevel(Fader.OUT, it) }, stop = { TxService.stop(this) },
+            offset = { TxService.setBluetoothOffset(it) })
     } else if ((!engaged || monitoring) && (picker == "A" || picker == "B" || picker == "OUT")) {
         val close = { picker = "" }
         if (picker == "OUT") Speakers(this, rooms, if (monitoring) status.levels else levels, close) { next, mix ->
@@ -144,15 +154,16 @@ private fun MainActivity.Transmitter() {
             }
             if (next.isEmpty()) {
                 TxService.stop(this)
-            } else if (monitoring) {
+            } else if (monitoring && (sources.any { !it.direct } || next.all { it.direct })) {
                 if (next != sources) {
                     TxService.repatch(next, levels)
                     if (selected != null) rememberPick(selected)
                 }
             } else if (selected != null && request == null && validSelection(next, Process.myUid())) {
-                request = Patch(next, selected, depth, levels)
+                request = Patch(sources, next, selected, depth, levels)
                 warning = ""
-                val needed = listOf(Manifest.permission.POST_NOTIFICATIONS, Manifest.permission.RECORD_AUDIO)
+                val needed = listOfNotNull(Manifest.permission.POST_NOTIFICATIONS,
+                    Manifest.permission.RECORD_AUDIO.takeIf { next.any { !it.direct } })
                     .filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
                 if (needed.isEmpty()) consent() else permissions.launch(needed.toTypedArray())
             }
@@ -176,6 +187,7 @@ internal suspend fun launchers(context: Context): List<Input> = withContext(Disp
             if (app.uid == Process.myUid() || !Process.isApplicationUid(app.uid)) return@mapNotNull null
             val info = runCatching { pm.getPackageInfo(app.packageName,0) }.getOrNull() ?: return@mapNotNull null
             if (info.sharedUserId != null) return@mapNotNull null
-            Input(app.packageName, entry.loadLabel(pm).toString(), app.uid)
+            val direct = app.packageName == PcmPort.DECK && PcmPort.available(context)
+            Input(app.packageName, if (direct) "LF-1 Direct" else entry.loadLabel(pm).toString(), app.uid, direct)
         }.sortedWith(inputOrder(counts))
 }

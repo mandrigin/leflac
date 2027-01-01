@@ -120,7 +120,7 @@ class AudioService : MediaLibraryService() {
                     .setUsage(C.USAGE_MEDIA)
                     .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
                     .build(),
-                true
+                outputs.manageFocus()
             )
             // A steering-wheel PREV is a track change even deep into a mix.
             // At the beginning of the rail Media3 still restarts the item.

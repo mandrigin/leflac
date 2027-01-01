@@ -13,8 +13,8 @@ android {
         applicationId = "app.nogarbo.leflac"
         minSdk = 34
         targetSdk = 34
-        versionCode = 12
-        versionName = "1.5.1"
+        versionCode = 13
+        versionName = "1.5.2"
 
         // NDK r27 needs this for 16 KB ELF alignment on both 64-bit ABIs.
         externalNativeBuild.cmake.arguments += "-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON"
@@ -45,6 +45,8 @@ android {
         java.srcDir("../sender/src/main/java")
         assets.srcDir("../sender/src/main/assets")
     }
+
+    sourceSets["offline"].java.srcDir("../direct/src/main/java")
 
     buildTypes {
         release {

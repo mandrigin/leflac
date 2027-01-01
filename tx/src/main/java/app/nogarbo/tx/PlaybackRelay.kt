@@ -1,6 +1,7 @@
 package app.nogarbo.tx
 
 import android.annotation.SuppressLint
+import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioPlaybackCaptureConfiguration
@@ -10,10 +11,11 @@ import android.os.SystemClock.elapsedRealtime
 import app.nogarbo.leflac.NativeAirplay
 import app.nogarbo.leflac.Speaker
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 
 /** A single worker owns every session, the shared stream and AudioRecords through teardown. */
-internal class PlaybackRelay(private val source: PlaybackInputs) {
+internal class PlaybackRelay(private val source: PlaybackInputs, private val context: Context? = null) {
 
     // This path has no receiver, network handle, file or retained audio.
     suspend fun preview(
@@ -70,10 +72,19 @@ internal class PlaybackRelay(private val source: PlaybackInputs) {
         require(validRooms(speakers))
         verify()
         job.ensureActive()
-        val sessions = LongArray(speakers.size)
-        val sentVolume = IntArray(speakers.size)
-        val nextVolume = LongArray(speakers.size)
-        fun pump(connecting: Boolean): Boolean {
+        // Keep OUT indices stable when Bluetooth occupies any position.
+        val air = speakers.indices.filter { !speakers[it].isBluetooth }
+        val btIndex = speakers.indexOfFirst { it.isBluetooth }
+        val btRoom = speakers.getOrNull(btIndex)
+        var bluetooth: BluetoothOutput? = null
+        val sessions = LongArray(air.size)
+        val sentVolume = IntArray(air.size)
+        val nextVolume = LongArray(air.size)
+        suspend fun pump(connecting: Boolean): Boolean {
+            if (sessions.isEmpty()) {
+                delay(8)
+                return true
+            }
             val result = if (sessions.size == 1) NativeAirplay.pump(sessions[0])
                 else NativeAirplay.pumpRooms(sessions)
             if (result == 1) return true
@@ -88,17 +99,19 @@ internal class PlaybackRelay(private val source: PlaybackInputs) {
             }
             if (sessions.size == 1) error(reason)
             val index = -result - if (pin) 101 else 1
-            error("$reason · ${speakers.getOrNull(index)?.name ?: "group"}")
+            error("$reason · ${air.getOrNull(index)?.let { speakers[it].name } ?: "group"}")
         }
         var stream = 0L
         try {
             val initial = levels()
-            for ((i, speaker) in speakers.withIndex()) {
+            if (btRoom != null) checkBluetoothSource(checkNotNull(context), btRoom, inputs)
+            for ((i, room) in air.withIndex()) {
                 job.ensureActive()
+                val speaker = speakers[room]
                 sessions[i] = NativeAirplay.open(speaker.host, speaker.port)
                 check(sessions[i] != 0L) { "Cannot connect · ${speaker.name}" }
                 // Apply even a muted room's setpoint before RECORD.
-                sentVolume[i] = initial.volume(i)
+                sentVolume[i] = initial.volume(room)
                 NativeAirplay.control(sessions[i], 0, sentVolume[i])
             }
             // No live capture until every authenticated receiver is ready.
@@ -111,8 +124,22 @@ internal class PlaybackRelay(private val source: PlaybackInputs) {
             job.ensureActive()
             val rate = source.start(inputs)
             val mixer = CaptureMixer(inputs.size, rate)
-            stream = NativeAirplay.attach(sessions.first(), rate)
-            check(stream != 0L) { "Cannot start AirPlay stream" }
+            if (btRoom != null) {
+                val sink = BluetoothOutput.open(checkNotNull(context), btRoom, rate, sessions.isNotEmpty())
+                bluetooth = sink
+                val timeout = elapsedRealtime() + 3_000
+                while (!sink.pump(false, 0, 0)) {
+                    job.ensureActive()
+                    check(elapsedRealtime() < timeout) { "Bluetooth route not confirmed" }
+                    pump(connecting = false)
+                }
+                // Android may have changed the default media route during startup.
+                checkBluetoothSource(context, btRoom, inputs)
+            }
+            if (sessions.isNotEmpty()) {
+                stream = NativeAirplay.attach(sessions.first(), rate)
+                check(stream != 0L) { "Cannot start AirPlay stream" }
+            }
             val started = elapsedRealtime()
             val watchdog = CaptureWatchdog(started)
             var nextMeter = started
@@ -122,6 +149,7 @@ internal class PlaybackRelay(private val source: PlaybackInputs) {
             while (true) {
                 job.ensureActive()
                 pump(connecting = false)
+                job.ensureActive()
                 val now = elapsedRealtime()
                 // The first pump after play() establishes the shared NTP
                 // anchor. Exclude setup and local pre-roll from the TX clock.
@@ -131,10 +159,11 @@ internal class PlaybackRelay(private val source: PlaybackInputs) {
                 }
                 val mix = levels()
                 mixer.levels = mix
+                bluetooth?.pump(primed, mix.volume(btIndex), mix.bluetoothOffsetMs)
                 // Only the worker touches JNI. Coalesce a fast drag to at
                 // most 10 receiver updates per second, except for mute.
                 for (i in sessions.indices) {
-                    val volume = mix.volume(i)
+                    val volume = mix.volume(air[i])
                     if (volume == sentVolume[i] || (now < nextVolume[i] && volume != 0)) continue
                     job.ensureActive()
                     NativeAirplay.control(sessions[i], 0, volume)
@@ -143,6 +172,7 @@ internal class PlaybackRelay(private val source: PlaybackInputs) {
                 }
                 if (now >= nextCheck) {
                     verify()
+                    if (btRoom != null) checkBluetoothSource(checkNotNull(context), btRoom, inputs)
                     nextCheck = now + 1_000
                 }
                 // Nonblocking reads keep the socket pump running even if a
@@ -155,7 +185,10 @@ internal class PlaybackRelay(private val source: PlaybackInputs) {
                         },
                         write = { pcm, offset, bytes ->
                             job.ensureActive()
-                            NativeAirplay.write(stream, pcm, offset, bytes, 2, 1f)
+                            val accepted = if (stream == 0L) bytes
+                                else NativeAirplay.write(stream, pcm, offset, bytes, 2, 1f)
+                            if (accepted > 0) bluetooth?.append(pcm, offset, accepted)
+                            accepted
                         }
                     )
                     if (!complete) break
@@ -163,7 +196,7 @@ internal class PlaybackRelay(private val source: PlaybackInputs) {
                     // number of complete 10 ms blocks has been accepted.
                     if (!primed && depth.ready(rate, mixer.bytesSent)) {
                         job.ensureActive()
-                        NativeAirplay.play(stream, true)
+                        if (stream != 0L) NativeAirplay.play(stream, true)
                         primed = true
                         break
                     }
@@ -178,6 +211,7 @@ internal class PlaybackRelay(private val source: PlaybackInputs) {
         } finally {
             // Discard the ring immediately. STOP must not drain queued audio.
             try {
+                bluetooth?.close()
                 if (stream != 0L) NativeAirplay.release(stream)
                 source.release()
             } finally {

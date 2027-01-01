@@ -86,6 +86,8 @@ internal fun Aperture(status: Status, instruction: String, size: Dp, pending: Bo
                 Print(when {
                     pending -> "AWAITING CONSENT"
                     preview -> "LOCAL  /  NOT SENDING"
+                    live && status.speakers.any { it.isBluetooth } ->
+                        if (status.speakers.size > 1) "AIRPLAY + BT" else "BLUETOOTH"
                     live -> "AIRPLAY  /  44.1 kHz"
                     else -> "TX   /   ELAPSED"
                 }, color = Cyan, size = 11)

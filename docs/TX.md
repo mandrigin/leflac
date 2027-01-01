@@ -1,8 +1,8 @@
 # LF-1 TX · Experimental AirPlay 2 transmitter
 
-Android 14+ · `app.nogarbo.tx` · [Published 0.1.1 single-room build](https://github.com/mandrigin/leflac/releases/tag/tx-v0.1.1)
+Android 14+ · `app.nogarbo.tx` · [Published 0.1.3 build](https://github.com/mandrigin/leflac/releases/tag/tx-v0.1.3)
 
-The instructions below cover the 0.1.3 source build. Multiroom is experimental.
+The instructions below cover the 0.1.4 source build. Direct, multiroom and Bluetooth are experimental.
 
 <p>
   <img src="tx.png" width="245" alt="Idle transmitter with locked transmit key">
@@ -14,13 +14,13 @@ zero-network build. TX does not read the deck's queue, settings or files.
 
 ## Operation
 
-1. Play something in an app that permits playback capture. Open TX and
-   select **A**. Allow notifications and Android's recording permission,
-   then approve the system sharing prompt. Declining leaves TX off.
+1. Allow TX notifications so STOP stays available. Start LF-1 OFF and
+   select **LF-1 Direct** on **A**. Other apps need Android recording
+   permission and a fresh screen-sharing grant. Declining leaves OUT off.
 2. **PREVIEW** shows local signal history and peak levels. Select **B** for a
    second source. Tap a bay to replace or eject it. The picker sorts apps
    by selection count stored privately on this phone. No usage access needed.
-3. Open **OUT** on trusted Wi-Fi, select one to four receivers and choose
+3. Open **OUT** on trusted Wi-Fi, select one to four outputs and choose
    **APPLY**. Check every selected room before starting. Set input gains
    and master volume in 5% steps. The master starts at 25%. Changing rooms
    caps it at 25% without raising a quieter master. Two inputs share equal
@@ -31,14 +31,49 @@ zero-network build. TX does not read the deck's queue, settings or files.
    demonstrates the gesture. Keyboard and screen reader users confirm in a dialog.
 5. **ON AIR** locks the route. The input faders and output master stay
    accessible. For a group, tap **OUT** again for individual room trims.
-   Stop from TX or its notification. A stopped session needs fresh consent.
-   Removing TX from recents, locking the phone, revoking sharing, losing the
-   connection to any room, a stalled stream or 60 seconds of silence also
+   Stop from TX or its notification. Removing TX from recents, losing any
+   output, revoking sharing, a stalled stream or 60 seconds of silence also
    ends the whole session.
 
-TX keeps its own visible window awake while monitoring or transmitting.
-After 30 seconds idle the display dims. Tap to wake or press STOP to end
-sharing. Actual screen lock still ends playback capture.
+## LF-1 Direct
+
+Install OFF 1.5.2 and TX 0.1.4 with the same signing certificate. A signature
+permission, package and UID checks protect a local Unix socket. OFF accepts
+a connection only from TX. No network, library access or recording permission
+is needed for the link. In preview the phone plays as usual. TX reads copies
+of accepted Media3 frames. After the receivers connect, OFF switches to a
+paced virtual output with 150 ms of headroom. Closing TX pauses the live
+deck. Press Play to resume locally. The deck clock leads audible output by
+the transport and speaker buffers.
+
+The input legend reports the PCM that Media3 supplies, which can be float
+or 16-bit and can differ from the source file. TX converts to stereo PCM16
+at the mixer boundary, using a windowed sinc filter when rates differ.
+AirPlay remains 44.1 kHz, 16-bit ALAC. Bluetooth uses Android's negotiated
+codec. Neither output promises the original high-resolution file format.
+
+Direct alone allows screen lock. A CPU wake lock lasts for that session.
+Adding another app uses Android playback sharing for its UID only. OFF
+yields audio focus while mixed. Try starting the other app first and then
+playing OFF. Check both meters. The app may refuse capture or pause, even
+when its local sound is audible. There is no guaranteed YouTube audio path.
+TX keeps the window awake for Android sharing and dims after 30 seconds.
+Locking the phone ends any session with a captured input.
+
+## Bluetooth
+
+Connect one A2DP or LE Audio media device in Android first. Select it alone
+or alongside up to three AirPlay rooms. TX confirms the actual route with
+silent audio before raising gain. If Android already routes captured apps
+to that Bluetooth output, TX rejects the duplicate. Use Direct alone for
+the combined Bluetooth and AirPlay route in that case. The TX fader leaves
+the phone's media volume unchanged.
+
+For mixed outputs TX delays Bluetooth against the AirPlay target. In the
+live room mixer, trim Bluetooth timing by ±500 ms in 25 ms steps. A change
+may briefly skip or pause Bluetooth audio. Hardware timestamps and device
+latencies vary. Check for drift. TX stops on route loss, but Android may
+reroute previously buffered sound before it reports the change.
 
 ## Night shift
 
@@ -90,16 +125,16 @@ reconnects, substitutes a room or starts local playback on failure.
 
 ## Privacy and limitations
 
-- Android calls this screen sharing. TX uses the grant for
+- For inputs other than Direct, Android calls this screen sharing. TX uses the grant for
   [playback capture](https://developer.android.com/media/platform/av-capture)
   with a separate AudioRecord per selected UID. It creates no virtual display,
   captures no screen pixels, has no microphone path and saves no recording.
   Even with **Entire screen**, only selected media, game or unknown playback
   usages can enter the mix. Apps sharing a UID are rejected. Multiple tabs
   inside one browser can share that browser's audio identity.
-- The source must allow capture and run in the same profile. Blocked audio
+- An external app must allow capture and run in the same profile. Blocked audio
   stays silent. Android audio focus can prevent simultaneous playback.
-  TX cannot mute playback on the phone independently. Changes to local
+  TX cannot independently mute another app on the phone. Changes to local
   playback may affect the captured signal. Android can
   [end projection on lock](https://developer.android.com/media/grow/media-projection).
 - Preview opens no sender. Its samples are discarded. The worker rebuilds
@@ -148,7 +183,38 @@ Entire screen grant and synthetic playback in OFF. Moving OFF between A,
 unselected and B moved the meter to A, silence and B respectively. Lock
 released the foreground service. The two screenshots above are from the emulator.
 
+For the opt-in Direct tests, install both debug apps and their test APKs.
+Prepare the synthetic OFF queue using the OFF step of
+`scripts/check_car_transport.sh` on a disposable emulator. Then run
+
+```sh
+adb shell am instrument -w -e directFixture true -e class app.nogarbo.tx.DirectDeviceTest app.nogarbo.tx.test/androidx.test.runner.AndroidJUnitRunner
+```
+
+For a high-rate end-to-end run, use the same disposable emulator and
+generate a local tone. Start **Direct 96 Test** in OFF before launching
+the host receiver and the test. The test follows the native path for
+36 seconds, changes volume, then expects a receiver disconnect.
+
+```sh
+ffmpeg -f lavfi -i 'sine=frequency=411:duration=180:sample_rate=96000' -ac 2 -sample_fmt s32 -c:a flac -metadata title='Direct 96 Test' build/lf-96.flac
+adb push build/lf-96.flac /sdcard/Music/lf-96.flac
+adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Music/lf-96.flac
+# Start playback in OFF here.
+build/receiver/emulator_receiver &
+receiver=$!
+adb shell am instrument -w -e directReceiver true -e class app.nogarbo.tx.DirectDeviceTest#highRateDeckThroughNativeSender app.nogarbo.tx.test/androidx.test.runner.AndroidJUnitRunner
+wait "$receiver"
+```
+
 ## Hardware checks
+
+- With TX recording permission denied, play OFF through Direct, lock for
+  five minutes, seek, skip, stop and check for a paused deck. Repeat with
+  a second capture-enabled app in either bay and verify lock ends sharing.
+- Test Bluetooth alone and with a HomePod using isolated clicks. Listen
+  for double audio, change trim, disconnect the headset and check for
+  buffered tails or any unintended output on the phone.
 
 - Fairphone 6 on Android 17 — deny and retry consent, verify signal isolation
   with unrelated playback, disconnect and Stop, wake and dim, and compare
