@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.5.0-beta1 — 2027-01-01 — Optional AirPlay 2 output
+
+- The AirPlay APK adds **OUT** to the system strip. Choose a Wi-Fi speaker
+  or **LOCAL**. A lost connection pauses the deck and retains the queue.
+- The offline APK keeps Android audio output and excludes network permissions.
+- Both use the same app ID. See [AirPlay](docs/AIRPLAY.md) for the test
+  matrix and remaining first-generation HomePod checks.
+
 ## 1.4.2 — 2026-09-19 — Shelf-fenced rail, dependable scrubber
 
 - Playing from HOT (the shelf or `.hot`) now starts a HOT session: ORDER walks

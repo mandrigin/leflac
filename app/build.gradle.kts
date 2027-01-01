@@ -13,8 +13,8 @@ android {
         applicationId = "app.nogarbo.leflac"
         minSdk = 34
         targetSdk = 34
-        versionCode = 7
-        versionName = "1.4.2"
+        versionCode = 9
+        versionName = "1.5.0-beta1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -22,6 +22,18 @@ android {
         }
     }
 
+
+    flavorDimensions += "output"
+    productFlavors {
+        create("offline") {
+            dimension = "output"
+            externalNativeBuild.cmake.arguments += "-DLE_AIRPLAY=OFF"
+        }
+        create("airplay") {
+            dimension = "output"
+            externalNativeBuild.cmake.arguments += "-DLE_AIRPLAY=ON"
+        }
+    }
 
     buildTypes {
         release {

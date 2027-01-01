@@ -1068,6 +1068,7 @@ fun SystemStrip(
             )
         }
         Spacer(modifier = Modifier.weight(1f))
+        OutputSelector()
         Text(
             text = "RAIL ${if (isShuffleEnabled) "RNG" else "ORDER"} · ${
                 when {

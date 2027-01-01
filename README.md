@@ -5,7 +5,7 @@
 > Most software is built outside-in — features wearing a skin.
 > This unit was built inside-out. The skin *is* the feature set.
 
-LE FLAC is a local-only music player that behaves like a piece of field
+LE FLAC is a local-library music player that behaves like a piece of field
 equipment: it analyses every track it touches, knows where the drops are
 before they arrive, keeps a clock on its sleep screen, prints its manual
 and its own circuit diagram on the back of the chassis, and runs a 25×25
@@ -24,12 +24,13 @@ mix heat, and does all of it without adding a network permission.
 
 ## NO GARBO
 
-**No network. No accounts. No telemetry. No analytics. No tracking. No
-ads. No cloud.** The app has no INTERNET permission to misuse — every
-byte of analysis happens on the device, every preference stays in the
-chassis, and the only recommendations are the ones it learns from your
-own plays and skips. If you delete it, nothing anywhere remembers you
-had it.
+**No accounts, telemetry, analytics, tracking, ads or cloud.** Library files,
+analysis, preferences and listening history stay on the phone.
+
+- **Offline** is the default Makefile build. It has no network permissions.
+- **AirPlay** adds an **OUT** button to the LF-1 strip. Tap it to discover
+  speakers on your Wi-Fi and select one for playback. It sends only LE FLAC
+  audio. See [AirPlay setup, limits and field checks](docs/AIRPLAY.md).
 
 ---
 
@@ -248,7 +249,9 @@ scripts/fetch_glyph_sdk.sh  # one-time: pull the Glyph Matrix SDK from
 make run                    # build, install, launch on a connected phone
 make install-phone          # same-key upgrade; preserves library/settings
 make build                  # assemble the APK
-./gradlew testDebugUnitTest # the test bench
+git submodule update --init --recursive  # once before building AirPlay
+make build FLAVOR=airplay   # opt-in APK
+./gradlew testOfflineDebugUnitTest testAirplayDebugUnitTest
 scripts/push_music.sh DIR   # push a folder of music to the device
 ```
 
@@ -290,6 +293,7 @@ Third-party parts on the board:
 |---|---|---|
 | Glyph Matrix SDK | © Nothing Technology Limited | Nothing's developer terms — no redistribution, so it is **not** in this repo; `scripts/fetch_glyph_sdk.sh` pulls it from [the official developer kit](https://github.com/Nothing-Developer-Programme/GlyphMatrix-Developer-Kit) |
 | Media3 1.10.1 · AndroidX · Gson | Google | Apache-2.0 |
+| AirPlay 2 sender and CastBridge changes | Andreas Wendorf, Wesley DeLand | Apache-2.0 and [third-party notices](third_party/airplay/licenses/THIRD-PARTY-NOTICES.txt) |
 | JTransforms | Piotr Wendykier | BSD-2 |
 | VT323 (`lcd_font`) | Peter Hull | SIL OFL 1.1 |
 | Press Start 2P (`pixel_font`) | CodeMan38 | SIL OFL 1.1 |

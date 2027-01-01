@@ -4,6 +4,13 @@ PACKAGE_NAME = app.nogarbo.leflac
 MAIN_ACTIVITY = .MainActivity
 
 GRADLE_CMD := ./gradlew
+FLAVOR ?= offline
+APK = app/build/outputs/apk/$(FLAVOR)/debug/app-$(FLAVOR)-debug.apk
+ifeq ($(FLAVOR),airplay)
+ASSEMBLE = assembleAirplayDebug
+else
+ASSEMBLE = assembleOfflineDebug
+endif
 
 .PHONY: all clean build install-phone install-sim run prerequisites
 
@@ -21,11 +28,11 @@ clean: prerequisites
 	$(GRADLE_CMD) clean
 
 build: prerequisites
-	$(GRADLE_CMD) assembleDebug
+	$(GRADLE_CMD) $(ASSEMBLE)
 
 install-phone: build
 	@echo "Installing to connected device..."
-	adb install -r app/build/outputs/apk/debug/app-debug.apk
+	adb install -r $(APK)
 
 install-sim: build
 	@echo "Installing to emulator..."
@@ -36,7 +43,7 @@ install-sim: build
 		echo "Waiting for emulator to boot..."; \
 		adb wait-for-device; \
 	fi
-	adb install -r app/build/outputs/apk/debug/app-debug.apk
+	adb install -r $(APK)
 
 run: install-phone
 	@echo "Launching app..."

@@ -74,16 +74,16 @@ current [Play target API requirement](https://developer.android.com/google/play/
 
 ```sh
 scripts/fetch_glyph_sdk.sh
-./gradlew testDebugUnitTest
-./gradlew lintDebug
-./gradlew assembleDebug
-./gradlew connectedDebugAndroidTest
+./gradlew testOfflineDebugUnitTest
+./gradlew lintOfflineDebug
+./gradlew assembleOfflineDebug
+./gradlew connectedOfflineDebugAndroidTest
 adb devices -l
-adb install -r app/build/outputs/apk/debug/app-debug.apk
+adb install -r app/build/outputs/apk/offline/debug/app-offline-debug.apk
 adb shell am start -n app.nogarbo.leflac/.MainActivity
 ```
 
-On the current Gradle/Android runner, `connectedDebugAndroidTest` can uninstall
+On the current Gradle/Android runner, `connectedOfflineDebugAndroidTest` can uninstall
 the target app during teardown even after a successful run. Treat that command
 as destructive to app-local state: use a disposable device or confirm Android
 backup first, then reinstall the release APK and verify permissions. To retain
