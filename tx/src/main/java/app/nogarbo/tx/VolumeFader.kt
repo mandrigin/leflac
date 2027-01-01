@@ -25,7 +25,7 @@ import kotlin.math.roundToInt
 internal fun VolumeFader(
     fader: Fader, value: Int, enabled: Boolean, set: (Fader, Int) -> Unit,
     label: String = if (fader == Fader.OUT) "Speaker volume" else "Input ${fader.name} gain",
-    legend: String = "VOL"
+    legend: String = "VOL", tint: Color? = null
 ) {
     val view = LocalView.current
     val level by rememberUpdatedState(value)
@@ -39,6 +39,7 @@ internal fun VolumeFader(
     }
 
     val color = when {
+        tint != null -> if (enabled) Paper else Seam
         !enabled -> Type
         value == 0 -> Color(0xFFC93814)
         else -> Ink
@@ -55,7 +56,7 @@ internal fun VolumeFader(
             else -> false
         }
     }.focusable(enabled), verticalAlignment = Alignment.CenterVertically) {
-        if (fader == Fader.OUT) Print(legend, Modifier.padding(end = 10.dp), color, 11)
+        if (fader == Fader.OUT && legend.isNotEmpty()) Print(legend, Modifier.padding(end = 10.dp), color, 11)
         Canvas(Modifier.weight(1f).fillMaxHeight()
             .pointerInput(enabled) {
                 if (enabled) detectTapGestures { point ->
@@ -77,16 +78,16 @@ internal fun VolumeFader(
             repeat(21) { i ->
                 val tick = edge + w * i / 20f
                 val d = if (i % 5 == 0) 6.dp.toPx() else 3.dp.toPx()
-                drawLine(if (i % 5 == 0) Type else Seam,
+                drawLine(if (tint != null || i % 5 != 0) Seam else Type,
                     Offset(tick, y - 6.dp.toPx() - d), Offset(tick, y - 6.dp.toPx()), 1.dp.toPx())
             }
             val corner = CornerRadius(4.dp.toPx())
-            drawRoundRect(Ink, Offset(0f, y - 3.dp.toPx()), Size(size.width, 7.dp.toPx()), corner)
-            if (enabled) drawLine(Orange, Offset(edge, y), Offset(x, y), 2.dp.toPx())
+            drawRoundRect(if (tint == null) Ink else Color(0xff101112), Offset(0f, y - 3.dp.toPx()), Size(size.width, 7.dp.toPx()), corner)
+            if (enabled) drawLine(tint ?: Orange, Offset(edge, y), Offset(x, y), 2.dp.toPx())
             val top = Offset(x - edge, y - 12.dp.toPx())
             drawRoundRect(Ink, top, Size(2 * edge, 27.dp.toPx()), corner)
-            drawRoundRect(if (enabled) Color(0xFF343B3B) else Type, top, Size(2 * edge, 23.dp.toPx()), corner)
-            drawLine(if (enabled) Orange else Panel, Offset(x, top.y), Offset(x, top.y + 23.dp.toPx()), 3.dp.toPx())
+            drawRoundRect(if (!enabled) Type else if (tint == null) Color(0xFF343B3B) else Paper, top, Size(2 * edge, 23.dp.toPx()), corner)
+            drawLine(if (tint != null) Ink else if (enabled) Orange else Panel, Offset(x, top.y), Offset(x, top.y + 23.dp.toPx()), 3.dp.toPx())
         }
         Box(Modifier.width(43.dp), contentAlignment = Alignment.CenterEnd) {
             Print("$value%", color = color, size = 13)

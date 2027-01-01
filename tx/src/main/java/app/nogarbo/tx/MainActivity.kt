@@ -106,11 +106,11 @@ private fun MainActivity.Transmitter() {
     LaunchedEffect(engaged) { if (!engaged) picker = "" }
     val prefs = remember { NightSettings.preferences(this) }
     var display by remember { mutableStateOf(NightSettings.load(prefs)) }
-    var manual by remember(status.stage) { mutableStateOf(false) }
+    var manual by remember(status.stage, status.sharing) { mutableStateOf(false) }
     if (powerSavingDisplay(status, picker.isEmpty(), display, manual) { manual = false }) return
     if (picker == "DISPLAY") {
         DisplaySettings(display, change = { display = it; it.save(prefs) },
-            show = { picker = ""; manual = true }, close = { picker = "" })
+            show = { picker = ""; manual = true }, close = { picker = "" }, sharing = status.sharing)
     }
     Console(status, sources, rooms,
         warning = warning, pending = request != null || status.stage == Stage.OPENING,
@@ -128,8 +128,18 @@ private fun MainActivity.Transmitter() {
                 TxService.transmit(rooms, depth)
             }
         },
-        stop = { TxService.stop(this) })
-    if (picker == "MIX" && status.stage == Stage.LIVE) {
+        stop = { TxService.stop(this) }, display = display)
+    if (picker == "MIX" && !routing && rooms.isNotEmpty()) {
+        val mix = if (engaged) status.levels else levels
+        fun adjust(value: Levels) {
+            levels = value
+            if (monitoring) TxService.selectRooms(rooms, value)
+        }
+        RoomMixer(status.copy(speakers = rooms, levels = mix), close = { picker = "" },
+            trim = { index, value -> adjust(mix.setTrim(index, value)) },
+            master = { adjust(mix.set(Fader.OUT, it)) }, stop = { TxService.stop(this) },
+            offset = { adjust(mix.copy(bluetoothOffsetMs = it)) })
+    } else if (picker == "MIX" && status.stage == Stage.LIVE) {
         RoomMixer(status, close = { picker = "" }, trim = { room, value -> TxService.setTrim(room, value) },
             master = { TxService.setLevel(Fader.OUT, it) }, stop = { TxService.stop(this) },
             offset = { TxService.setBluetoothOffset(it) })

@@ -16,13 +16,17 @@ internal data class NightSettings(
     val face: Face = Face.SHUFFLE,
     val phosphor: Phosphor = Phosphor.RGB,
     val brightness: Int = 4,
-    val glitch: Boolean = true
+    val glitch: Boolean = true,
+    val motion: Boolean = true,
+    val rockets: Boolean = true
 ) {
     fun save(prefs: SharedPreferences) = prefs.edit {
         putString("face", face.name)
         putString("color", phosphor.name)
         putInt("brightness", brightness)
         putBoolean("glitch", glitch)
+        putBoolean("motion", motion)
+        putBoolean("rockets", rockets)
     }
 
     companion object {
@@ -33,7 +37,9 @@ internal data class NightSettings(
             Face.entries.find { it.name == prefs.getString("face", null) } ?: Face.SHUFFLE,
             Phosphor.entries.find { it.name == prefs.getString("color", null) } ?: Phosphor.RGB,
             prefs.getInt("brightness", 4).coerceIn(1, 20),
-            prefs.getBoolean("glitch", true)
+            prefs.getBoolean("glitch", true),
+            prefs.getBoolean("motion", true),
+            prefs.getBoolean("rockets", true)
         )
     }
 }
@@ -41,11 +47,20 @@ internal data class NightSettings(
 @Composable
 internal fun DisplaySettings(
     settings: NightSettings, change: (NightSettings) -> Unit,
-    show: () -> Unit, close: () -> Unit
+    show: () -> Unit, close: () -> Unit, sharing: Boolean
 ) {
-    Selector("OLED  /  STANDBY", close, dismiss = "Done") {
+    Selector("DISPLAY", close, dismiss = "Done") {
         Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Print("ORBITAL DISPLAY", color = Type)
+            Choices(listOf("STILL", "MOTION"), if (settings.motion) "MOTION" else "STILL") {
+                change(settings.copy(motion = it == "MOTION"))
+            }
+            Choices(listOf("PLANETS", "+ ROCKETS"), if (settings.rockets) "+ ROCKETS" else "PLANETS") {
+                change(settings.copy(rockets = it == "+ ROCKETS"))
+            }
+            Print("OLED standby starts after 30 seconds of app sharing. Direct alone uses the phone’s normal screen timeout.",
+                size = 12, lines = 5)
             Print("FACE   /   SHUFFLE BETWEEN ORBIT AND TAPE", color = Type, size = 10, lines = 2)
             Choices(Face.entries.map { it.name }, settings.face.name) {
                 change(settings.copy(face = Face.valueOf(it)))
@@ -64,9 +79,7 @@ internal fun DisplaySettings(
             Choices(listOf("CLEAN", "GLITCH"), if (settings.glitch) "GLITCH" else "CLEAN") {
                 change(settings.copy(glitch = it == "GLITCH"))
             }
-            Print("Automatic after 30 seconds. Only LF-1 Direct alone can continue when locked.",
-                color = Ink, size = 12, lines = 4)
-            HardKey("Show standby", true, Orange, show, Modifier.fillMaxWidth().height(56.dp)) {
+            if (sharing) HardKey("Show standby", true, Orange, show, Modifier.fillMaxWidth().height(56.dp)) {
                 Print("SHOW STANDBY", color = Ink, size = 15, mono = false)
             }
         }

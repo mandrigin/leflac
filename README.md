@@ -28,7 +28,7 @@ analysis, preferences and listening history stay on the phone.
 
 - **LF-1 OFF** is the default Makefile build. It has no network permissions.
 - **[LF-1 TX](docs/TX.md)** is a separate [experimental transmitter](https://github.com/mandrigin/leflac/releases/tag/tx-v0.1.3).
-  The 0.1.4 source build takes PCM directly from OFF 1.5.2. Mix in a
+  The 0.1.5 source build takes PCM directly from OFF 1.5.2. Mix in a
   capture-enabled app with Android's consent. Send to up to four outputs,
   including one connected Bluetooth device alongside AirPlay 2.
 - **MIXES** reads publication dates from local FLAC tags, with MediaStore

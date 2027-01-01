@@ -10,6 +10,8 @@ import androidx.core.graphics.withTranslation
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
+private val digitSegments = intArrayOf(0x3F, 0x06, 0x5B, 0x4F, 0x66, 0x6D, 0x7D, 0x07, 0x7F, 0x6F)
+
 internal enum class Face { SHUFFLE, ORBIT, TAPE, RELAY }
 
 internal data class Shift(val slot: Int = 0, val tape: Boolean = false, val repeated: Boolean = false) {

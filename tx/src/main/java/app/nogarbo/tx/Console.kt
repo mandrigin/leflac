@@ -37,13 +37,16 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.nogarbo.leflac.Speaker
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
-import kotlin.math.log10
+import androidx.compose.foundation.shape.GenericShape
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.Shape
+import kotlinx.coroutines.delay
 
 internal val Panel = Color(0xFFEDE7D7)
 internal val Ink = Color(0xFF171D1D)
@@ -53,7 +56,26 @@ internal val Orange = Color(0xFFFF5027)
 internal val Cyan = Color(0xFF72F6ED)
 internal val Seam = Color(0xFF9B9A8C)
 private val KeyShape = RoundedCornerShape(50)
-private val Case = RoundedCornerShape(32.dp)
+private val Graphite = Color(0xff232526)
+private val Cap = Color(0xff454949)
+private val Mint = Color(0xff9cfdd2)
+private val Sky = Color(0xff92dfff)
+private val Ash = Color(0xffbcc1bb)
+private val Cobalt = Color(0xff244fa6)
+
+internal fun buckleShape(reverse: Boolean) = GenericShape { size, _ ->
+    val w = size.width
+    val h = size.height
+    fun x(fraction: Float) = w * (if (reverse) 1 - fraction else fraction)
+    moveTo(x(0f), h * .5f)
+    cubicTo(x(0f), h * .12f, x(.06f), 0f, x(.24f), 0f)
+    cubicTo(x(.69f), 0f, x(1f), h * .04f, x(1f), h * .5f)
+    cubicTo(x(1f), h * .96f, x(.69f), h, x(.24f), h)
+    cubicTo(x(.06f), h, x(0f), h * .88f, x(0f), h * .5f)
+    close()
+}
+private val LeftKey = buckleShape(false)
+private val RightKey = buckleShape(true)
 
 @Composable
 internal fun Print(
@@ -71,227 +93,288 @@ internal fun Console(
     status: Status, inputs: List<Input>, speakers: List<Speaker>, warning: String, pending: Boolean,
     choose: (String) -> Unit, start: () -> Unit, stop: () -> Unit,
     depth: BufferDepth, setDepth: (BufferDepth) -> Unit,
-    levels: Levels, setLevel: (Fader, Int) -> Unit
+    levels: Levels, setLevel: (Fader, Int) -> Unit,
+    display: NightSettings = NightSettings()
 ) {
     val active = status.stage in listOf(Stage.CONNECTING, Stage.LIVE, Stage.STOPPING)
     val editable = !active && !pending
     val adjustable = editable || status.stage == Stage.LIVE
     val preview = status.stage == Stage.MONITOR
     val ready = preview && editable && validRooms(speakers) && validSelection(inputs, Process.myUid())
-    val instruction = when {
-        warning.isNotEmpty() -> warning
-        status.stage == Stage.OPENING -> "Opening playback inputs"
-        pending -> "Waiting for Android consent"
-        status.message.isNotEmpty() -> status.message
-        status.stage == Stage.CONNECTING -> "Pairing with ${speakers.roomLabel}"
-        status.stage == Stage.STOPPING -> "Releasing audio"
-        status.stage == Stage.LIVE -> "${status.pcm.ifEmpty { "On air" }}  /  ${speakers.roomLabel}"
-        !preview -> "Select input A for a local preview"
-        speakers.isEmpty() && status.pcm.isNotEmpty() -> "${status.pcm}  /  select OUT"
-        speakers.isEmpty() -> "Select an output"
-        else -> "Ready  /  hold TRANSMIT for 1 s"
-    }
-    BoxWithConstraints(Modifier.fillMaxSize().background(Ink).safeDrawingPadding(), contentAlignment = Alignment.Center) {
+    val message = warning.ifBlank { status.message }
+    val font = LocalDensity.current.fontScale.coerceAtLeast(1f)
+    val header: @Composable () -> Unit = { Nameplate(status, pending) { choose("DISPLAY") } }
+
+    BoxWithConstraints(Modifier.fillMaxSize().background(Graphite).safeDrawingPadding(),
+        contentAlignment = Alignment.Center) {
+        val available = maxHeight
         val wide = maxWidth > maxHeight && maxWidth >= 650.dp
-        val unit = (maxHeight.value / (if (wide) 420f else 770f)).coerceIn(0.8f, 1.15f)
-        val typeScale = androidx.compose.ui.platform.LocalDensity.current.fontScale
-        val tall = maxHeight
-        val head: @Composable () -> Unit = {
-            Nameplate(status.stage, pending) { choose("DISPLAY") }
-            Aperture(status, instruction, (if (wide) 160.dp else 181.dp) * unit, pending)
+        val unit = ((maxHeight.value - 10) / (if (wide) 380f else 780f)).coerceIn(.84f, 1.15f)
+        val width = minOf(if (wide) (maxWidth - 36.dp) / 2 else maxWidth - 28.dp, 490.dp)
+        val scopeHeight = if (wide) minOf(width * .66f, maxHeight - 84.dp).coerceAtLeast(180.dp)
+            else minOf(251.dp * unit, width * .75f).coerceAtLeast(182.dp)
+        val levelRow = maxOf(48.dp, 54.dp * unit, 28.dp * font)
+        val keyHeight = maxOf(52.dp, 60.dp * unit, 40.dp * font)
+        val actionHeight = maxOf(70.dp, 80.dp * unit, 49.dp * font)
+
+        val scope: @Composable () -> Unit = {
+            Aperture(status, inputs, speakers, levels, display, scopeHeight, message)
         }
-        val controls: @Composable () -> Unit = {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(13.dp)) {
-                for (i in 0..1) {
-                    val id = if (i == 0) "A" else "B"
-                    Column(Modifier.weight(1f)) {
-                        InputBay(id, inputs.getOrNull(i), status.peaks.getOrNull(i) ?: 0f,
-                            editable && i <= inputs.size, { choose(id) }, Modifier.fillMaxWidth(),
-                            maxOf(58.dp * unit, 17.dp + 36.dp * typeScale))
-                        VolumeFader(if (i == 0) Fader.A else Fader.B, if (i == 0) levels.a else levels.b,
-                            adjustable && i < inputs.size, setLevel)
-                    }
-                }
-            }
-            Column {
-                val group = speakers.size > 1
-                val mixing = group && status.stage == Stage.LIVE
-                OutputKey(speakers, editable || mixing, mixing, { choose(if (mixing) "MIX" else "OUT") },
-                    maxOf(52.dp, 56.dp * unit))
-                VolumeFader(Fader.OUT, levels.out, adjustable && speakers.isNotEmpty(), setLevel,
-                    label = if (group) "Master volume" else "Speaker volume",
-                    legend = if (group) "MASTER" else "VOL")
-            }
-            if (!wide) BufferSwitch(depth, editable, setDepth)
-            if (active) {
-                HardKey("Stop transmission", status.stage != Stage.STOPPING, Orange, stop,
-                    Modifier.fillMaxWidth().height(80.dp * unit)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(25.dp).background(Ink))
-                        Spacer(Modifier.width(12.dp))
-                        Print(if (status.stage == Stage.STOPPING) "STOPPING" else "STOP", color = Ink, size = 32, mono = false)
-                    }
-                }
-            } else {
-                Row(Modifier.fillMaxWidth().height(maxOf(80.dp * unit, 22.dp + 43.dp * typeScale)),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (preview) {
-                        HardKey("Stop preview", true, Color(0xFF303838), stop, Modifier.weight(0.34f).fillMaxHeight()) {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Box(Modifier.size(12.dp).background(Paper))
-                                Print("STOP", color = Paper, size = 14, mono = false)
-                                Print("PREVIEW", color = Cyan, size = 10)
+        val faders: @Composable () -> Unit = {
+            Column(Modifier.fillMaxWidth()) {
+                Fader.entries.forEachIndexed { i, fader ->
+                    val master = fader == Fader.OUT
+                    val input = inputs.getOrNull(i)
+                    val routed = if (master) speakers.isNotEmpty() else input != null
+                    val value = when (fader) { Fader.A -> levels.a; Fader.B -> levels.b; Fader.OUT -> levels.out }
+                    val tint = when (fader) { Fader.A -> Mint; Fader.B -> Sky; Fader.OUT -> Paper }
+                    val peak = status.peaks.getOrNull(i) ?: 0f
+                    if (i > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0xff3a3c3c)))
+                    Row(Modifier.fillMaxWidth().height(levelRow), verticalAlignment = Alignment.CenterVertically) {
+                        Row(Modifier.width(width * if (master && width < 333.dp) .23f else .305f),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.size(25.dp).background(Ink, LeftKey), contentAlignment = Alignment.Center) {
+                                Print(if (master) "Σ" else fader.name, color = tint, size = 13)
+                            }
+                            Column(Modifier.padding(start = 6.dp, end = 3.dp)) {
+                                Print(if (master) "Master" else input?.label ?: "—", color = Paper, size = 13, mono = false)
+                                if (input != null && peak > 0f && font <= 1.15f)
+                                    Print("${(20 * kotlin.math.log10(peak)).toInt()} dB", color = tint, size = 10)
+                            }
+                        }
+                        Box(Modifier.weight(1f)) {
+                            val desc = when {
+                                !master -> "Input ${fader.name} gain"
+                                speakers.size > 1 -> "Master volume"
+                                else -> "Speaker volume"
+                            }
+                            VolumeFader(fader, if (routed) value else 0, routed && adjustable,
+                                setLevel, desc, "", tint)
+                        }
+                        if (master) {
+                            Spacer(Modifier.width(8.dp))
+                            HardKey("Output mix", speakers.isNotEmpty() && adjustable,
+                                if (speakers.isEmpty()) Cap else Cobalt, { choose("MIX") },
+                                Modifier.width(if (width < 333.dp) 68.dp else 87.dp).fillMaxHeight(), reverse = true) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    if (width >= 333.dp && font < 1.3f) {
+                                        Canvas(Modifier.size(16.dp)) {
+                                            for (r in 0..1) {
+                                                val y = size.height * (.28f + r * .44f)
+                                                drawLine(Paper, Offset(0f, y), Offset(size.width, y), 1.25.dp.toPx())
+                                                drawCircle(Paper, 2.4.dp.toPx(), Offset(size.width * (.28f + r * .44f), y))
+                                            }
+                                        }
+                                        Spacer(Modifier.width(5.dp))
+                                    }
+                                    Print("MIX", color = Paper, size = 13)
+                                }
                             }
                         }
                     }
-                    ArmKey(ready, start, Modifier.weight(if (preview) 0.66f else 1f).fillMaxHeight())
                 }
             }
         }
-        val column = Modifier.clip(Case).background(Panel).border(2.dp, Paper, Case).verticalScroll(rememberScrollState()).heightIn(min = tall)
-            .padding(horizontal = 19.dp, vertical = 12.dp)
-        if (wide) {
-            Row(Modifier.widthIn(max = 1040.dp)) {
-                Column(Modifier.weight(1f).then(column), verticalArrangement = Arrangement.SpaceBetween) {
-                    head()
-                    BufferSwitch(depth, editable, setDepth)
-                    SafetyPlate(inputs.size == 1 && inputs.first().direct)
+        val guard: @Composable () -> Unit = {
+            var attention by remember(active) { mutableIntStateOf(0) }
+            LaunchedEffect(attention) {
+                if (attention != 0) {
+                    delay(1400)
+                    attention = 0
                 }
-                Column(Modifier.weight(1f).then(column), verticalArrangement = Arrangement.SpaceBetween) { controls() }
+            }
+            val border = if (attention > 0) Orange else Color(0xff5b5f5e)
+            val shell = RoundedCornerShape(23.dp)
+            Column(Modifier.fillMaxWidth().background(Color(0xff181b1c), shell)
+                .border(1.dp, if (active) border else Color(0xff111213), shell).padding(8.dp)) {
+                Box {
+                    Column(Modifier.graphicsLayer { alpha = if (active) .29f else 1f },
+                        verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            for (i in 0..1) {
+                                val id = if (i == 0) "A" else "B"
+                                InputBay(id, inputs.getOrNull(i), editable && i <= inputs.size, { choose(id) },
+                                    Modifier.weight(1f).height(keyHeight))
+                            }
+                        }
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            val route = if (speakers.isEmpty()) "Select speakers" else speakers.joinToString(" + ") { it.name }
+                            HardKey("Output, $route", editable, Cap, { choose("OUT") },
+                                Modifier.weight(1f).height(keyHeight)) {
+                                Row(Modifier.fillMaxWidth().padding(horizontal = 15.dp),
+                                    verticalAlignment = Alignment.CenterVertically) {
+                                    Print("OUT", color = Mint, size = 14)
+                                    Box(Modifier.padding(horizontal = 9.dp).width(1.dp).height(21.dp).background(Seam))
+                                    Column(Modifier.weight(1f)) {
+                                        if (font < 1.25f) Print("${speakers.size} OUTPUT${if (speakers.size == 1) "" else "S"}",
+                                            color = Ash, size = 10)
+                                        Print(route, color = Paper, size = 15, mono = false)
+                                    }
+                                    Print("›", color = Paper, size = 20)
+                                }
+                            }
+                            val bt = speakers.any { it.isBluetooth }
+                            Print(when {
+                                speakers.isEmpty() -> "—"
+                                bt && speakers.size > 1 -> "AP + BT"
+                                bt -> "BT"
+                                else -> "AIRPLAY"
+                            }, Modifier.padding(horizontal = 9.dp), color = Mint, size = 10)
+                        }
+                        BufferSwitch(depth, editable, setDepth)
+                    }
+                    if (active) {
+                        Canvas(Modifier.matchParentSize().clip(RoundedCornerShape(16.dp))
+                            .clickable(interactionSource = null, indication = null, role = Role.Button,
+                                onClickLabel = "Show how to unlock routing", onClick = { attention++ })
+                            .semantics { contentDescription = "Routing covered. Stop to edit inputs, outputs or buffer" }) {
+                            val pitch = 10.dp.toPx()
+                            var x = 0f
+                            while (x < size.width + size.height) {
+                                drawLine(Paper.copy(alpha = .06f), Offset(x, 0f),
+                                    Offset(x - size.height, size.height), 1.dp.toPx())
+                                x += pitch
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(5.dp))
+                if (active) {
+                    Canvas(Modifier.fillMaxWidth().height(4.dp).clip(KeyShape)) {
+                        var x = 0f
+                        while (x < size.width) {
+                            drawLine(Orange, Offset(x, size.height), Offset(x + size.height, 0f), 3.dp.toPx())
+                            x += 10.dp.toPx()
+                        }
+                    }
+                    Row(Modifier.fillMaxWidth().heightIn(min = actionHeight).background(Graphite, RoundedCornerShape(15.dp))
+                        .padding(horizontal = 8.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f).padding(start = 6.dp).semantics { liveRegion = LiveRegionMode.Polite }) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Canvas(Modifier.size(13.dp)) {
+                                    drawCircle(Orange)
+                                    drawCircle(Paper, 1.5.dp.toPx(), Offset(size.width*.35f, size.height*.25f))
+                                }
+                                Print(when (status.stage) {
+                                    Stage.CONNECTING -> "LINKING"
+                                    Stage.STOPPING -> "STOPPING"
+                                    else -> "ON AIR"
+                                }, Modifier.padding(start = 8.dp), Color(0xffff7149), if (font > 1.2f) 14 else 20)
+                            }
+                            Print(if (attention > 0) "Press STOP to edit" else "Stop to edit routing",
+                                Modifier.padding(top = 4.dp), Paper, 13, false, false, 2)
+                        }
+                        HardKey("Stop transmission", status.stage != Stage.STOPPING, Orange, stop,
+                            Modifier.width(width * .41f).height(actionHeight - 10.dp), reverse = true) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Box(Modifier.size(19.dp).background(Ink, RoundedCornerShape(2.dp)))
+                                Spacer(Modifier.width(8.dp))
+                                Print("STOP", size = if (font > 1.25f) 18 else 24, mono = false)
+                            }
+                        }
+                    }
+                } else {
+                    Row(Modifier.padding(top = 4.dp).fillMaxWidth().height(actionHeight),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (preview) {
+                            HardKey("Stop preview", true, Cap, stop, Modifier.weight(.31f).fillMaxHeight()) {
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Print("■ STOP", color = Paper, size = 13)
+                                    Print("PREVIEW", color = Mint, size = 10)
+                                }
+                            }
+                        }
+                        ArmKey(ready, start, Modifier.weight(if (preview) .69f else 1f).fillMaxHeight(),
+                            if (pending) "WAIT" else if (inputs.isEmpty()) "LOAD INPUT A" else "SELECT OUT")
+                    }
+                }
+            }
+        }
+        val column = Modifier.width(width).verticalScroll(rememberScrollState()).heightIn(min = maxHeight)
+        if (wide) {
+            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                Column(column, verticalArrangement = Arrangement.Center) { header(); scope() }
+                Column(Modifier.width(width).verticalScroll(rememberScrollState()).heightIn(min = available),
+                    verticalArrangement = Arrangement.SpaceEvenly) { faders(); guard() }
             }
         } else {
-            Column(Modifier.widthIn(max = 520.dp).then(column), verticalArrangement = Arrangement.SpaceBetween) {
-                head()
-                controls()
-                SafetyPlate(inputs.size == 1 && inputs.first().direct)
+            Column(column, verticalArrangement = Arrangement.SpaceBetween) {
+                header()
+                scope()
+                faders()
+                guard()
+                Row(Modifier.fillMaxWidth().height(28.dp).padding(horizontal = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                    Print("⊖   LOZÄRN · SCHWIIZ", color = Ash, size = 10)
+                    Canvas(Modifier.size(56.dp,12.dp)) {
+                        repeat(9) { x -> repeat(2) { y ->
+                            drawCircle(Color.Black,1.6.dp.toPx(),Offset((3+6*x).dp.toPx(),(3+6*y).dp.toPx()))
+                        } }
+                    }
+                    Print("TX  /  01   ⊖", color = Ash, size = 10)
+                }
             }
         }
     }
 }
 
 @Composable
-private fun Nameplate(stage: Stage, pending: Boolean, settings: () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Canvas(Modifier.size(46.dp).semantics { contentDescription = "Standby settings" }
-            .clickable(enabled = !pending && stage != Stage.CONNECTING && stage != Stage.STOPPING,
-                role = Role.Button, onClick = settings).padding(4.dp)) {
+private fun Nameplate(status: Status, pending: Boolean, settings: () -> Unit) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {
+        Canvas(Modifier.size(48.dp).semantics { contentDescription = "Standby settings" }
+            .clickable(enabled = !pending && status.stage != Stage.CONNECTING && status.stage != Stage.STOPPING,
+                role = Role.Button, onClick = settings).padding(5.dp)) {
             drawCircle(Orange, size.width * .43f)
             rotate(-34f) {
-                drawOval(Ink, Offset.Zero.copy(y = size.height * .33f),
-                    Size(size.width, size.height * .34f), style = Stroke(2.dp.toPx()))
-                drawCircle(Paper, 3.dp.toPx(), Offset(size.width * .9f, size.height * .6f))
+                drawOval(Graphite, Offset(-size.width*.09f, size.height*.36f),
+                    Size(size.width*1.18f,size.height*.28f),style=Stroke(4.5.dp.toPx()))
+                drawOval(Orange, Offset(-size.width*.09f, size.height*.36f),
+                    Size(size.width*1.18f,size.height*.28f),style=Stroke(1.5.dp.toPx()))
+                drawCircle(Paper, 2.5.dp.toPx(), Offset(size.width*.91f,size.height*.45f))
             }
         }
-        Spacer(Modifier.width(6.dp))
-        Print("LF-1 TX", size = 26, mono = false)
-        Spacer(Modifier.width(10.dp))
-        Column(Modifier.weight(1f)) {
-            Print("AIRPLAY / BT", size = 10)
-            Print("TRANSMITTER", color = Type, size = 10)
+        Column(Modifier.weight(1f).padding(start = 6.dp)) {
+            Print("LF-1 TX", color = Paper, size = 25, mono = false)
+            Print("TRANSMITTER", color = Ash, size = 10)
         }
-        val hot = stage == Stage.LIVE
         val state = when {
-            hot -> "ON AIR"
-            stage == Stage.OPENING -> "INPUT"
             pending -> "CONSENT"
-            stage == Stage.MONITOR -> "PREVIEW"
-            stage == Stage.CONNECTING -> "LINK"
-            else -> stage.name
+            status.stage == Stage.MONITOR -> "PREVIEW"
+            status.stage == Stage.OPENING -> "INPUT"
+            status.stage.active || status.stage == Stage.STOPPING -> null
+            else -> status.stage.name
         }
-        Row(Modifier.background(if (hot) Orange else Ink, KeyShape).padding(horizontal = 11.dp, vertical = 7.dp)
-            .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
-            verticalAlignment = Alignment.CenterVertically) {
-            Canvas(Modifier.size(9.dp)) {
-                drawCircle(when { hot -> Ink; pending || stage != Stage.OFF -> Cyan; else -> Type })
-                drawCircle(Paper, 1.dp.toPx(), center - Offset(1.dp.toPx(), 1.dp.toPx()))
-            }
-            Print(state, Modifier.padding(start = 7.dp), if (hot) Ink else Paper, 12)
-        }
+        if (state != null) Print(state, Modifier.background(Ink, KeyShape).padding(horizontal = 11.dp, vertical = 7.dp),
+            if (status.stage == Stage.ERROR) Orange else Mint, size = 12)
     }
 }
 
 @Composable
-private fun SafetyPlate(direct: Boolean) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Canvas(Modifier.size(30.dp, 23.dp)) {
-            repeat(5) { x -> repeat(4) { y ->
-                drawCircle(if (x + y == 3) Orange else Ink, 1.45.dp.toPx(),
-                    Offset((2 + x * 6).dp.toPx(), (2 + y * 6).dp.toPx()))
-            } }
-        }
-        Spacer(Modifier.width(10.dp))
-        Column(Modifier.weight(1f)) {
-            Print(if (direct) "DIRECT  /  NO SCREEN SHARING" else "NO MIC  /  SCREEN STAYS ON WHILE SHARING", size = 10, lines = 2)
-            Print(if (direct) "Lock OK · stops after 60 s of silence" else "Stops on lock or 60 s of silence", color = Type, size = 12, bold = false, lines = 2)
-        }
-    }
-}
-
-@Composable
-private fun InputBay(
-    id: String, input: Input?, peak: Float, enabled: Boolean, select: () -> Unit, modifier: Modifier, height: Dp
-) {
-    val db = if (peak <= 0f) -99 else (20f * log10(peak)).toInt()
-    val level = if (db <= -60) 0 else (1 + (db + 60) * 23 / 60).coerceIn(1, 24)
-    Column(modifier.padding(top = 4.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Print("INPUT  $id", Modifier.weight(1f), if (enabled || input != null) Ink else Type)
-            Print(if (level > 0) "$db dB" else "−∞ dB", color = if (level > 0) Ink else Type, size = 10)
-        }
-        Canvas(Modifier.fillMaxWidth().padding(vertical = 7.dp).height(14.dp).background(Ink, KeyShape).padding(horizontal = 5.dp, vertical = 3.dp)) {
-            val step = size.width / 24f
-            repeat(24) { i ->
-                val color = when {
-                    i >= level -> if (i > 20) Color(0xFF4C312A) else Color(0xFF343A39)
-                    i > 20 -> Orange
-                    else -> Cyan
+private fun InputBay(id: String, input: Input?, enabled: Boolean, action: () -> Unit, modifier: Modifier) {
+    val right = id == "B"
+    HardKey("Input $id, ${input?.label ?: "empty"}", enabled, Cap, action, modifier, reverse = right) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            val badge: @Composable () -> Unit = {
+                Box(Modifier.size(28.dp).background(Ink, KeyShape), contentAlignment = Alignment.Center) {
+                    Print(id, color = if (right) Sky else Mint, size = 15)
                 }
-                drawRect(color, Offset(step * i, 0f), Size(step * 0.77f, size.height))
             }
-        }
-        HardKey("Input $id, ${input?.label ?: "empty"}", enabled,
-            if (enabled) Paper else Color(0xFFD5D3C6), select, Modifier.fillMaxWidth().height(height)) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(29.dp).background(if (enabled) Ink else Type, KeyShape), contentAlignment = Alignment.Center) {
-                    Print(id, color = if (input != null) Cyan else Paper, size = 18, mono = false)
-                }
-                Spacer(Modifier.width(8.dp))
-                Print(input?.label ?: if (id == "A") "Load app" else "Add app", Modifier.weight(1f),
-                    color = if (enabled) Ink else Type, size = 15, mono = false)
+            if (!right) badge() else Print("‹", color = Ash, size = 19)
+            Column(Modifier.weight(1f).padding(horizontal = 6.dp),
+                horizontalAlignment = if (right) Alignment.End else Alignment.Start) {
+                if (LocalDensity.current.fontScale < 1.3f) Print("INPUT $id", color = Ash, size = 10)
+                Print(input?.label ?: if (right) "Add app" else "Load app", color = Paper, size = 14, mono = false)
             }
+            if (right) badge() else Print("›", color = Ash, size = 19)
         }
     }
 }
 
-@Composable
-private fun OutputKey(speakers: List<Speaker>, enabled: Boolean, mixing: Boolean, select: () -> Unit, height: Dp) {
-    val route = when {
-        speakers.isEmpty() -> "Select speakers"
-        mixing -> "${speakers.roomLabel}  /  Levels"
-        speakers.size > 1 -> "${speakers.size}  /  " + speakers.joinToString(" + ") { it.name }
-        else -> speakers.roomLabel
-    }
-    val label = if (speakers.isEmpty()) "choose Bluetooth or AirPlay speaker" else route
-    HardKey("Output, $label", enabled, Color(0xFF303838), select,
-        Modifier.fillMaxWidth().height(height)) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Print("OUT", color = Cyan, size = 17, mono = false)
-            Box(Modifier.padding(horizontal = 14.dp).width(1.dp).height(20.dp).background(Type))
-            Print(route, Modifier.weight(1f), color = Paper, size = 15, mono = false)
-            Canvas(Modifier.size(24.dp, 22.dp)) {
-                val pen = 1.7.dp.toPx()
-                drawLine(Cyan, Offset(0f, size.height / 2), Offset(size.width, size.height / 2), pen)
-                drawLine(Cyan, Offset(size.width * 0.6f, 0f), Offset(size.width, size.height / 2), pen)
-                drawLine(Cyan, Offset(size.width * 0.6f, size.height), Offset(size.width, size.height / 2), pen)
-            }
-        }
-    }
-}
 
 @Composable
 internal fun HardKey(
     label: String, enabled: Boolean, face: Color, action: () -> Unit, modifier: Modifier = Modifier,
-    content: @Composable BoxScope.() -> Unit
+    reverse: Boolean = false, content: @Composable BoxScope.() -> Unit
 ) {
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
@@ -301,29 +384,32 @@ internal fun HardKey(
     ) {
         haptic.performHapticFeedback(HapticFeedbackType.KeyboardTap)
         action()
-    }, face, pressed, content)
+    }, face, pressed, if (reverse) RightKey else LeftKey, content)
 }
 
 @Composable
-private fun KeyBody(modifier: Modifier, face: Color, pressed: Boolean, content: @Composable BoxScope.() -> Unit) {
-    Box(modifier.background(Seam, KeyShape).padding(top = 1.dp, bottom = 1.dp)
-        .background(Ink, KeyShape).padding(2.dp)) {
-        Box(Modifier.fillMaxSize().background(face.copy(alpha = 0.52f), KeyShape).padding(
-            top = if (pressed) 4.dp else 0.dp, bottom = if (pressed) 1.dp else 5.dp
-        ).clip(KeyShape).background(face).border(1.dp, Color.White.copy(alpha = 0.32f), KeyShape),
-            contentAlignment = Alignment.Center, content = content)
+private fun KeyBody(modifier: Modifier, face: Color, pressed: Boolean, shape: Shape = LeftKey,
+                    content: @Composable BoxScope.() -> Unit) {
+    Box(modifier.background(Color(0xff0c0e0e), shape).padding(1.5.dp)) {
+        Box(Modifier.fillMaxSize().background(face.copy(alpha = .53f), shape)
+            .padding(top = if (pressed) 3.dp else 0.dp, bottom = if (pressed) 1.dp else 4.dp)
+            .clip(shape).background(face).border(1.dp, Color.White.copy(alpha = .28f), shape),
+            contentAlignment = Alignment.Center) {
+            Box(Modifier.matchParentSize().padding(4.dp).border(1.dp, Color.Black.copy(alpha = .23f), shape))
+            content()
+        }
     }
 }
 
 @Composable
-private fun ArmKey(enabled: Boolean, start: () -> Unit, modifier: Modifier) {
+private fun ArmKey(enabled: Boolean, start: () -> Unit, modifier: Modifier, reason: String) {
     var confirm by remember(enabled) { mutableStateOf(false) }
     var holding by remember { mutableStateOf(false) }
     var fraction by remember { mutableFloatStateOf(0f) }
     var demo by remember(enabled) { mutableFloatStateOf(0f) }
     val haptic = LocalHapticFeedback.current
     val transmit by rememberUpdatedState(start)
-    val showArrows = androidx.compose.ui.platform.LocalDensity.current.fontScale <= 1.1f
+    val showArrows = LocalDensity.current.fontScale <= 1.1f
     val control = modifier.semantics(mergeDescendants = true) {
         role = Role.Button
         contentDescription = "Transmit"
@@ -381,7 +467,7 @@ private fun ArmKey(enabled: Boolean, start: () -> Unit, modifier: Modifier) {
             }
         }
     }
-    KeyBody(control, if (enabled) Orange else Color(0xFFFF704A), holding) {
+    KeyBody(control, if (enabled) Orange else Cap, holding) {
         val reducing = !ValueAnimator.areAnimatorsEnabled()
         val sweep = if (reducing) (fraction * 4).toInt() / 4f else fraction
         Canvas(Modifier.matchParentSize()) {
@@ -414,12 +500,12 @@ private fun ArmKey(enabled: Boolean, start: () -> Unit, modifier: Modifier) {
             }
         }
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Print("TRANSMIT", color = Ink, size = if (enabled) 21 else 24, mono = false)
+            Print("TRANSMIT", color = if (enabled) Ink else Ash, size = 22, mono = false)
             Print(when {
-                !enabled -> "LOCKED"
+                !enabled -> reason
                 holding -> "HOLD   ${(100 * fraction).toInt()}%"
                 else -> "HOLD  1 SEC"
-            }, color = Ink, size = 11)
+            }, color = if (enabled) Ink else Ash, size = 11)
         }
     }
     if (confirm && enabled) {

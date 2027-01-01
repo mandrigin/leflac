@@ -59,7 +59,8 @@ class ConsoleTest {
             }
         }
         screen.onNodeWithContentDescription("Master volume").assertIsEnabled()
-        screen.onNodeWithContentDescription("Output, 2 rooms  /  Levels").performClick()
+        screen.onNodeWithContentDescription("Output, Test receiver + Kitchen").assertIsNotEnabled()
+        screen.onNodeWithContentDescription("Output mix").performClick()
         screen.runOnUiThread {
             assertEquals("MIX", mixer)
             screen.activity.setContent {
@@ -225,7 +226,10 @@ class ConsoleTest {
         screen.onNodeWithContentDescription("Speaker volume").assertIsEnabled()
         screen.onNodeWithContentDescription("Input A gain").assertIsEnabled()
         screen.onNodeWithContentDescription("Input B gain").assertIsNotEnabled()
-        screen.onNodeWithText("ON AIR").assertIsDisplayed()
+        screen.onAllNodesWithText("ON AIR").assertCountEquals(1)
+        screen.onNodeWithText("Stop to edit routing").assertIsDisplayed()
+        screen.onNodeWithContentDescription("Routing covered", substring = true).performTouchInput { click() }
+        screen.runOnIdle { assertEquals(0, stopped) }
         screen.onNodeWithText("-12 dB").assertIsDisplayed()
         screen.onNodeWithContentDescription("Input A, Example Player").assertIsNotEnabled()
         screen.onNodeWithContentDescription("Output, Test receiver").assertIsNotEnabled()

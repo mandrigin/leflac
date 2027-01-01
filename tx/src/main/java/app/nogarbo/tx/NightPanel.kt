@@ -29,6 +29,9 @@ import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 import kotlin.random.Random
 
+internal val Status.sharing: Boolean
+    get() = stage.active && inputs.any { !it.direct }
+
 // Only projection needs the display awake. Direct accepts a real lock.
 @Composable
 internal fun MainActivity.powerSavingDisplay(
@@ -37,13 +40,14 @@ internal fun MainActivity.powerSavingDisplay(
 ): Boolean {
     val stage = status.stage
     val touch = lastTouch
-    var dark by remember(stage, unobscured, manual) { mutableStateOf(manual) }
-    val keepAwake = stage.active && status.inputs.any { !it.direct }
+    val keepAwake = status.sharing
+    var dark by remember(stage, unobscured, manual, keepAwake) { mutableStateOf(keepAwake && manual) }
     DisposableEffect(keepAwake) {
         val flag = WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
         if (keepAwake) window.addFlags(flag)
         onDispose { window.clearFlags(flag) }
     }
+    if (!keepAwake) return false
     LaunchedEffect(stage, touch, unobscured, dark) {
         if (unobscured && !dark && (stage == Stage.MONITOR || stage == Stage.LIVE)) {
             delay(30_000)

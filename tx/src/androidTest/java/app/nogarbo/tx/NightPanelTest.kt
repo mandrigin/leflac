@@ -34,16 +34,63 @@ class NightPanelTest {
         image.recycle()
     }
 
-    @Test fun showFromIdleCannotStartCapture() {
+    @Test fun idleHasNoSharingScreen() {
         screen.onNodeWithContentDescription("Standby settings").performClick()
-        screen.onNodeWithContentDescription("Show standby").performScrollTo().assertIsDisplayed()
+        screen.onNodeWithContentDescription("Show standby").assertDoesNotExist()
+        screen.onNodeWithText("MOTION").assertIsDisplayed()
         record("displaySettings")
-        screen.onNodeWithContentDescription("Show standby").performClick()
-        screen.onNodeWithContentDescription("Idle. Output off.").assertIsDisplayed()
-        screen.onNodeWithText("■   STOP").assertDoesNotExist()
-        screen.onNodeWithText("TAP TO WAKE").performTouchInput { click() }
+        screen.onNodeWithContentDescription("Done").performClick()
         screen.onNodeWithText("OFF").assertIsDisplayed()
         assertEquals(Stage.OFF, TxService.status.value.stage)
+    }
+
+    @Test fun switchingToDirectReleasesStandbyAndScreenFlag() {
+        val a = screen.activity
+        val current = androidx.compose.runtime.mutableStateOf(fake)
+        val brightness = a.window.attributes.screenBrightness
+        val flag = android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+        screen.mainClock.autoAdvance = false
+        try {
+            screen.runOnUiThread {
+                a.setContent { if (!a.powerSavingDisplay(current.value, true)) Print("Console visible") }
+            }
+            screen.mainClock.advanceTimeBy(31_000)
+            screen.onNodeWithText("TAP TO WAKE").assertIsDisplayed()
+            screen.runOnUiThread {
+                assertEquals(flag, a.window.attributes.flags and flag)
+                current.value = fake.copy(inputs = listOf(fake.inputs.first().copy(direct = true)))
+            }
+            screen.mainClock.advanceTimeBy(32_000)
+            screen.onNodeWithText("Console visible").assertIsDisplayed()
+            screen.onNodeWithText("TAP TO WAKE").assertDoesNotExist()
+            screen.runOnUiThread {
+                assertEquals(0, a.window.attributes.flags and flag)
+                assertEquals(brightness, a.window.attributes.screenBrightness)
+                assertEquals(false, TxService.dimmed)
+            }
+        } finally { screen.mainClock.autoAdvance = true }
+    }
+
+    @Test fun orbitalConsoleShowsOneStopCoverAndExposesTheFaders() {
+        val state = androidx.compose.runtime.mutableStateOf(fake.copy(
+            inputs = listOf(fake.inputs[0].copy(label = "LF-1 Direct", direct = true), fake.inputs[1]),
+            pcm = "F32 · 96.0 kHz", speakers = fake.speakers.take(2),
+            startedMs = SystemClock.elapsedRealtime() - 48_000
+        ))
+        screen.runOnUiThread {
+            screen.activity.setContent {
+                val s = state.value
+                Console(s, s.inputs, s.speakers, "", false, {}, {}, {}, BufferDepth.MEDIUM, {}, s.levels, { _, _ -> })
+            }
+        }
+        screen.onAllNodesWithText("ON AIR").assertCountEquals(1)
+        screen.onNodeWithContentDescription("Output mix").assertIsEnabled()
+        screen.onNodeWithContentDescription("Input A gain").assertIsEnabled()
+        record("orbitalLive")
+        screen.runOnUiThread { state.value = state.value.copy(stage = Stage.MONITOR) }
+        screen.onNodeWithContentDescription("Routing covered", substring = true).assertDoesNotExist()
+        screen.onNodeWithContentDescription("Buffer 160 milliseconds").assertIsEnabled()
+        record("orbitalPreview")
     }
 
     @Test fun orbitShowsOnlyActiveRoomsAndStopsWithoutWaking() {

@@ -2,11 +2,11 @@
 
 Android 14+ · `app.nogarbo.tx` · [Published 0.1.3 build](https://github.com/mandrigin/leflac/releases/tag/tx-v0.1.3)
 
-The instructions below cover the 0.1.4 source build. Direct, multiroom and Bluetooth are experimental.
+The instructions below cover the 0.1.5 source build. Direct, multiroom and Bluetooth are experimental.
 
 <p>
-  <img src="tx.png" width="245" alt="Idle transmitter with locked transmit key">
-  <img src="tx-preview.png" width="245" alt="Local test tone on input B only, with output locked">
+  <img src="tx.png" width="245" alt="Orbital mixer with the routing cover down during transmission">
+  <img src="tx-preview.png" width="245" alt="Preview with the source, output and buffer keys accessible">
 </p>
 
 TX can run beside [LF-1 OFF](EDITIONS.md) or independently. OFF retains its
@@ -17,7 +17,7 @@ zero-network build. TX does not read the deck's queue, settings or files.
 1. Allow TX notifications so STOP stays available. Start LF-1 OFF and
    select **LF-1 Direct** on **A**. Other apps need Android recording
    permission and a fresh screen-sharing grant. Declining leaves OUT off.
-2. **PREVIEW** shows local signal history and peak levels. Select **B** for a
+2. **PREVIEW** shows local input levels. Select **B** for a
    second source. Tap a bay to replace or eject it. The picker sorts apps
    by selection count stored privately on this phone. No usage access needed.
 3. Open **OUT** on trusted Wi-Fi, select one to four outputs and choose
@@ -29,15 +29,17 @@ zero-network build. TX does not read the deck's queue, settings or files.
    more tolerance for scheduling jitter. It adds to the roughly 1.5 s
    receiver delay. Hold **TRANSMIT** for one second. An ordinary tap only
    demonstrates the gesture. Keyboard and screen reader users confirm in a dialog.
-5. **ON AIR** locks the route. The input faders and output master stay
-   accessible. For a group, tap **OUT** again for individual room trims.
+5. **ON AIR** covers the routing keys. Input gains, master volume and
+   **MIX** stay available above the cover. Adjust individual trims in MIX.
+   Press **STOP** to edit routing. This ends sharing and releases the inputs.
+   Select inputs again before holding TRANSMIT for the next session.
    Stop from TX or its notification. Removing TX from recents, losing any
    output, revoking sharing, a stalled stream or 60 seconds of silence also
    ends the whole session.
 
 ## LF-1 Direct
 
-Install OFF 1.5.2 and TX 0.1.4 with the same signing certificate. A signature
+Install OFF 1.5.2 and TX 0.1.5 with the same signing certificate. A signature
 permission, package and UID checks protect a local Unix socket. OFF accepts
 a connection only from TX. No network, library access or recording permission
 is needed for the link. In preview the phone plays as usual. TX reads copies
@@ -75,10 +77,20 @@ may briefly skip or pause Bluetooth audio. Hardware timestamps and device
 latencies vary. Check for drift. TX stops on route loss, but Android may
 reroute previously buffered sound before it reports the change.
 
+## Orbital display
+
+Lettered planets are inputs. Their rings respond to the measured signal
+after gain. Numbered planets are destinations in MIX order, with the
+requested volume beside each name. Each planet has its own orbit. The
+display separates markers during close passes. Rockets are decorative.
+Tap the orange planet to switch off motion or hide the rockets.
+
 ## Night shift
 
-Tap the orange planet on the console to choose a display. **Show standby**
-works even when TX is off. It does not start playback, sharing or discovery.
+The dim display is available only during Android playback sharing. It
+opens after 30 seconds without interaction in preview or live mode, or
+immediately from **Show standby**. For LF-1 Direct alone, TX leaves the
+phone’s brightness and normal lock timeout alone.
 
 - **Shuffle** chooses Orbit or Tape and revisits that choice every minute.
   It allows at most two consecutive minutes on the same illustration.
@@ -92,8 +104,7 @@ works even when TX is off. It does not start playback, sharing or discovery.
   square-root scale. The center shows master volume. Room numbers and bars
   show the requested receiver levels after trimming. TX receives no acoustic
   measurements from the speakers. Tap to see full names and adjust levels.
-- The timer counts elapsed time in the current transmission, or time on the
-  local standby display while offline. **OUT OFF** means no audio is sent.
+- The timer counts elapsed time in the current transmission or preview. **OUT OFF** means no audio is sent.
 
 ## Multiroom timing and controls
 
@@ -181,7 +192,7 @@ existing local sideload signing configuration.
 A separate Android 15 emulator check used the signed release, Android's
 Entire screen grant and synthetic playback in OFF. Moving OFF between A,
 unselected and B moved the meter to A, silence and B respectively. Lock
-released the foreground service. The two screenshots above are from the emulator.
+released the foreground service. The screenshots above use simulated session data in an Android emulator.
 
 For the opt-in Direct tests, install both debug apps and their test APKs.
 Prepare the synthetic OFF queue using the OFF step of

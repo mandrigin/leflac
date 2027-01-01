@@ -199,10 +199,12 @@ internal fun RoomMixer(
     status: Status, close: () -> Unit, trim: (Int, Int) -> Unit, master: (Int) -> Unit, stop: () -> Unit,
     offset: (Int) -> Unit = {}
 ) {
-    Selector("ON AIR  /  LEVELS", close, dismiss = "Done") {
-        Print(if (status.speakers.any { it.isBluetooth })
-            "Route locked. BT timing changes may skip or pause briefly."
-        else "Route locked. Each trim scales the master.", color = Type, size = 12, lines = 3)
+    Selector("OUTPUT MIX", close, dismiss = "Done") {
+        Print(when {
+            status.stage != Stage.LIVE -> "Each trim scales the master level."
+            status.speakers.any { it.isBluetooth } -> "Stop to edit routing. BT timing changes may skip or pause briefly."
+            else -> "Stop to edit routing. Each trim scales the master."
+        }, color = Type, size = 12, lines = 3)
         VolumeFader(Fader.OUT, status.levels.out, true, { _, next -> master(next) }, "Master volume", "MASTER")
         LazyColumn(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(5.dp)) {
             items(status.speakers.size) { i ->
@@ -222,7 +224,7 @@ internal fun RoomMixer(
                 }
             }
         }
-        HardKey("Stop transmission", true, Orange, stop, Modifier.fillMaxWidth().height(54.dp)) {
+        if (status.stage == Stage.LIVE) HardKey("Stop transmission", true, Orange, stop, Modifier.fillMaxWidth().height(54.dp)) {
             Print("■  STOP ALL", size = 16)
         }
     }

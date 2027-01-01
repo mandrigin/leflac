@@ -1,18 +1,15 @@
 package app.nogarbo.tx
 
 import android.view.HapticFeedbackConstants
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalView
@@ -31,17 +28,11 @@ internal fun BufferSwitch(depth: BufferDepth, enabled: Boolean, select: (BufferD
         change(next)
     }
 
-    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-        Row(Modifier.fillMaxWidth().padding(bottom = 5.dp), verticalAlignment = Alignment.CenterVertically) {
-            Print(if (enabled) "BUFFER" else "BUFFER  /  LOCK")
-            Spacer(Modifier.width(10.dp))
-            Box(Modifier.weight(1f).height(1.dp).background(Seam))
-            Spacer(Modifier.width(10.dp))
-            Print("Adds to AirPlay delay", color = Type, size = 10)
-        }
-        val shape = RoundedCornerShape(50)
-        Row(Modifier.fillMaxWidth().height(52.dp).selectableGroup().background(Ink, shape)
-            .border(1.dp, Seam, shape).padding(3.dp).pointerInput(enabled) {
+    val shape = remember { buckleShape(false) }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Print("BUFFER", color = Paper, size = 11)
+        Spacer(Modifier.width(10.dp))
+        Row(Modifier.weight(1f).height(49.dp).selectableGroup().pointerInput(enabled) {
                 if (!enabled) return@pointerInput
                 fun snap(x: Float) {
                     val slot = (x * BufferDepth.entries.size / size.width).toInt()
@@ -54,34 +45,14 @@ internal fun BufferSwitch(depth: BufferDepth, enabled: Boolean, select: (BufferD
             }) {
             for (step in BufferDepth.entries) {
                 val active = step == depth
-                val cap = if (enabled) Paper else Seam
-                val label = if (active) Ink else Paper
-                Box(Modifier.weight(1f).fillMaxHeight()
+                val face = if (active) Panel else Color(0xff37393a)
+                Box(Modifier.weight(1f).fillMaxHeight().padding(horizontal = 2.dp)
                     .semantics { contentDescription = "Buffer ${step.ms} milliseconds" }
                     .selectable(active, enabled, Role.RadioButton) { detent(step) }
-                    .background(if (active) cap.copy(alpha = 0.52f) else Ink, shape)
-                    .padding(bottom = 4.dp)
-                    .background(if (active) cap else Ink, shape),
+                    .background(face.copy(alpha = .5f), shape).padding(bottom = 4.dp)
+                    .background(face, shape).border(1.dp, Paper.copy(alpha = .2f), shape),
                     contentAlignment = Alignment.Center) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (active) {
-                            // Raised grip on the moving switch cap.
-                            Canvas(Modifier.size(14.dp, 17.dp)) {
-                                repeat(3) {
-                                    val x = (it * 4 + 1).dp.toPx()
-                                    drawLine(Ink.copy(alpha = 0.65f), Offset(x, 0f), Offset(x, size.height), 1.5.dp.toPx())
-                                    drawLine(Color.White.copy(alpha = 0.48f),
-                                        Offset(x + 1.dp.toPx(), 0f), Offset(x + 1.dp.toPx(), size.height), 1.dp.toPx())
-                                }
-                            }
-                            Spacer(Modifier.width(5.dp))
-                        }
-                        Print(step.ms.toString(), color = label, size = 16)
-                        Print(" ms", color = label, size = 11)
-                    }
-                    if (!active) {
-                        Box(Modifier.align(Alignment.BottomCenter).width(2.dp).height(5.dp).background(Seam))
-                    }
+                    Print("${step.ms} ms", color = if (active) Ink else Paper, size = 13)
                 }
             }
         }
