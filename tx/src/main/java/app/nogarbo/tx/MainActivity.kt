@@ -95,7 +95,14 @@ private fun MainActivity.Transmitter() {
     }
 
     LaunchedEffect(engaged) { if (!engaged) picker = "" }
-    if (powerSavingDisplay(status, picker.isEmpty())) return
+    val prefs = remember { NightSettings.preferences(this) }
+    var display by remember { mutableStateOf(NightSettings.load(prefs)) }
+    var manual by remember(status.stage) { mutableStateOf(false) }
+    if (powerSavingDisplay(status, picker.isEmpty(), display, manual) { manual = false }) return
+    if (picker == "DISPLAY") {
+        DisplaySettings(display, change = { display = it; it.save(prefs) },
+            show = { picker = ""; manual = true }, close = { picker = "" })
+    }
     Console(status, sources, rooms,
         warning = warning, pending = request != null || status.stage == Stage.OPENING,
         depth = if (routing) status.depth else depth, setDepth = { depth = it },

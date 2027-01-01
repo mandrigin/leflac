@@ -96,7 +96,7 @@ internal fun Console(
         val typeScale = androidx.compose.ui.platform.LocalDensity.current.fontScale
         val tall = maxHeight
         val head: @Composable () -> Unit = {
-            Nameplate(status.stage, pending)
+            Nameplate(status.stage, pending) { choose("DISPLAY") }
             Aperture(status, instruction, (if (wide) 160.dp else 181.dp) * unit, pending)
         }
         val controls: @Composable () -> Unit = {
@@ -169,9 +169,11 @@ internal fun Console(
 }
 
 @Composable
-private fun Nameplate(stage: Stage, pending: Boolean) {
+private fun Nameplate(stage: Stage, pending: Boolean, settings: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Canvas(Modifier.size(38.dp)) {
+        Canvas(Modifier.size(46.dp).semantics { contentDescription = "Standby settings" }
+            .clickable(enabled = !pending && stage != Stage.CONNECTING && stage != Stage.STOPPING,
+                role = Role.Button, onClick = settings).padding(4.dp)) {
             drawCircle(Orange, size.width * .43f)
             rotate(-34f) {
                 drawOval(Ink, Offset.Zero.copy(y = size.height * .33f),

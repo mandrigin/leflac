@@ -145,7 +145,7 @@ private fun Orbit(seconds: Long, peak: Float, live: Boolean, modifier: Modifier)
     }
 }
 
-private val patterns = intArrayOf(0x3F, 0x06, 0x5B, 0x4F, 0x66, 0x6D, 0x7D, 0x07, 0x7F, 0x6F)
+internal val digitSegments = intArrayOf(0x3F, 0x06, 0x5B, 0x4F, 0x66, 0x6D, 0x7D, 0x07, 0x7F, 0x6F)
 
 private fun DrawScope.digits(clock: String, color: Color, ghost: Boolean) {
     val bar = Path().apply {
@@ -174,7 +174,7 @@ private fun DrawScope.digits(clock: String, color: Color, ghost: Boolean) {
             x += 18f
             continue
         }
-        val bits = patterns[ch.digitToInt()]
+        val bits = digitSegments[ch.digitToInt()]
         fun segment(n: Int, dx: Float, y: Float, path: Path) {
             val lit = bits and (1 shl n) != 0
             if (lit || ghost) translate(x + dx, y) { drawPath(path, if (lit) color else Dim) }

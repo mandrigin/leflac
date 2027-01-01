@@ -2,7 +2,7 @@
 
 Android 14+ · `app.nogarbo.tx` · [Published 0.1.1 single-room build](https://github.com/mandrigin/leflac/releases/tag/tx-v0.1.1)
 
-The instructions below cover the 0.1.2 source build. Multiroom is experimental.
+The instructions below cover the 0.1.3 source build. Multiroom is experimental.
 
 <p>
   <img src="tx.png" width="245" alt="Idle transmitter with locked transmit key">
@@ -37,11 +37,28 @@ zero-network build. TX does not read the deck's queue, settings or files.
    ends the whole session.
 
 TX keeps its own visible window awake while monitoring or transmitting.
-After 30 seconds idle, the OLED panel switches to black with a dim status
-display, one-second signal updates and a working Stop key. It shifts position
-each minute. Tap elsewhere to return. Android may still sleep when another
-app covers TX. The system timeout, lock settings and brightness preferences
-are unchanged. Battery savings have not been measured.
+After 30 seconds idle the display dims. Tap to wake or press STOP to end
+sharing. Actual screen lock still ends playback capture.
+
+## Night shift
+
+Tap the orange planet on the console to choose a display. **Show standby**
+works even when TX is off. It does not start playback, sharing or discovery.
+
+- **Shuffle** chooses Orbit or Tape and revisits that choice every minute.
+  It allows at most two consecutive minutes on the same illustration.
+  Choose a fixed illustration or the smaller Relay diagram instead.
+- **RGB** draws red, green and blue marks on black. Three individual
+  primaries and three alternative palettes are available. Brightness
+  defaults to 4% for this window only. Screen power has not been measured.
+- The display shifts among 17 positions. A brief registration glitch plays
+  on each shift unless you select Clean or disable system animations.
+- Input numbers show gain. The bars show peak amplitude after gain on a
+  square-root scale. The center shows master volume. Room numbers and bars
+  show the requested receiver levels after trimming. TX receives no acoustic
+  measurements from the speakers. Tap to see full names and adjust levels.
+- The timer counts elapsed time in the current transmission, or time on the
+  local standby display while offline. **OUT OFF** means no audio is sent.
 
 ## Multiroom timing and controls
 
