@@ -13,8 +13,11 @@ android {
         applicationId = "app.nogarbo.leflac"
         minSdk = 34
         targetSdk = 34
-        versionCode = 10
-        versionName = "1.5.0-beta2"
+        versionCode = 11
+        versionName = "1.5.0"
+
+        // NDK r27 needs this for 16 KB ELF alignment on both 64-bit ABIs.
+        externalNativeBuild.cmake.arguments += "-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -37,6 +40,10 @@ android {
 
     buildTypes {
         release {
+            // Explicit opt-in for GitHub sideload upgrades from the existing APKs.
+            if (providers.gradleProperty("sideload").orNull == "true") {
+                signingConfig = signingConfigs.getByName("debug")
+            }
             isMinifyEnabled = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }

@@ -1,4 +1,4 @@
-# LF-1 · AirPlay 2 beta
+# LF-1 · AirPlay 2
 
 Install one APK. Both flavors use `app.nogarbo.leflac` and the same version
 code, so installing one over the other preserves the library and settings

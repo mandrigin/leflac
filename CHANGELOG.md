@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.5.0 — 2027-01-01 — AirPlay 2 and 16 KB page support
+
+- Choose the offline APK for local playback with no network permissions or
+  the AirPlay APK for **OUT** and encrypted lossless ALAC streaming.
+  Both include RUN from 1.4.3.
+- Both builds now use 16 KB ELF alignment for 64-bit native code, including
+  the spectrum analyser. A new APK check covers bundled libraries and ZIP offsets.
+- The non-debuggable release APKs retain the sideload certificate for upgrades
+  from 1.4.3 and the two AirPlay betas.
+
 ## 1.5.0-beta2 — 2027-01-01 — AirPlay 2 on 1.4.3
 
 - Both APKs include the 1.4.3 RUN profile, command aliases and updated manual.

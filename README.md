@@ -9,9 +9,8 @@ LE FLAC is a local-library music player that behaves like a piece of field
 equipment: it analyses every track it touches, knows where the drops are
 before they arrive, keeps a clock on its sleep screen, prints its manual
 and its own circuit diagram on the back of the chassis, and runs a 25×25
-LED cassette deck on the Glyph Matrix. LF-1 1.4 is also a projected, browsable
-Android Auto media source, exposes its real playback future, learns cue-level
-mix heat, and does all of it without adding a network permission.
+LED cassette deck on the Glyph Matrix. You can browse the library in Android
+Auto, inspect the queue and see which parts of a mix you play most often.
 
 <p align="center">
   <img src="docs/faceplate-song.png" width="300" alt="FIELD skin — a song on the deck">
@@ -255,20 +254,24 @@ make build FLAVOR=airplay   # opt-in APK
 scripts/push_music.sh DIR   # push a folder of music to the device
 ```
 
-The latest phone-accepted sideload build is attached to the
-[v1.4.0 GitHub release](https://github.com/mandrigin/leflac/releases/tag/v1.4.0).
-The exact release asset was installed on the Nothing A024 and pulled back with
-the same SHA-256 recorded in the release notes.
-That APK uses the development/debug signing key and is intended for direct
-testing, not store distribution. Upgrade preservation requires the installed
-copy to use the same signing key. Version 1.4.0 uses Media3 1.10.1 and API 36
-build tooling while retaining target SDK 34 for sideloaded Android Auto
-compatibility. It needs a local
-music library (it scans MediaStore) and, for the full experience, a
-Nothing Phone (3) with the Glyph Matrix. Add LE FLAC as a Glyph Toy in
-settings; transport and track-loader long presses are deliberate, by design. The
-design spec lives in `docs/` — the organization mockup is the drawing
-this faceplate was built from.
+Choose one of the [latest GitHub release APKs](https://github.com/mandrigin/leflac/releases/latest).
+Both flavors share the same app ID. Version 1.5.0 uses non-debuggable
+release builds with the existing sideload certificate for in-place upgrades.
+A local build signed with a different key cannot update a published APK.
+
+For a local sideload build, install the prerequisites above and use
+`-Psideload=true` to sign with your local Android debug key. Without that
+flag, release builds remain unsigned. Verify APK alignment with Android
+Build Tools 35.0.0 and the pinned NDK before distributing either flavor.
+
+```sh
+./gradlew -Psideload=true assembleOfflineRelease assembleAirplayRelease
+scripts/check_apk_alignment.sh app/build/outputs/apk/*/release/*.apk
+```
+
+LE FLAC requires Android 14 or later and a local music library.
+It scans MediaStore. For the Glyph Matrix on a Nothing Phone (3),
+add LE FLAC as a Glyph Toy in settings. The design spec lives in `docs/`.
 
 Issues are welcome. PRs that add garbo will be politely declined —
 read NO GARBO first; it is load-bearing.
