@@ -148,6 +148,10 @@ class MainActivity : ComponentActivity() {
                 val upNext by playbackViewModel.upNext.collectAsState()
                 val mixHeatSnapshot by playbackViewModel.mixHeat.collectAsState()
                 val hasMedia = currentMediaId != null
+                val libraryMixes by libraryViewModel.mixes.collectAsState()
+                val currentDate = remember(libraryMixes, currentMediaId) {
+                    libraryMixes.firstOrNull { it.uri.toString() == currentMediaId }?.mixDate
+                }
                 val isMixPlaying = hasMedia &&
                     duration >= app.nogarbo.leflac.data.LocalAudioLibrarySnapshot.MIX_DURATION_THRESHOLD_MS
 
@@ -336,7 +340,7 @@ class MainActivity : ComponentActivity() {
                                 modifier = faceModifier.fillMaxWidth(),
                                 title = metadata.title?.toString() ?: "LE FLAC",
                                 artist = metadata.artist?.toString().orEmpty(),
-                                album = metadata.albumTitle?.toString().orEmpty(),
+                                album = currentDate ?: metadata.albumTitle?.toString().orEmpty(),
                                 hasMedia = hasMedia, mix = isMixPlaying, playing = isPlaying,
                                 headphones = isHeadphonesConnected, spectrum = spectrum,
                                 progress = progress, bpm = mixBpm, position = position, duration = duration,

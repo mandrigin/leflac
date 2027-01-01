@@ -294,7 +294,7 @@ fun LibraryGrid(
             isDeckCommandPrefix && !resolvesCommand -> emptyList()
             else -> (tracks + mixes).filter {
                 it.title.contains(q, ignoreCase = true) ||
-                    it.artist.contains(q, ignoreCase = true)
+                    it.artist.contains(q, ignoreCase = true) || it.mixDate?.contains(q) == true
             }.take(50)
         }
     }
@@ -1632,7 +1632,7 @@ fun TrackItem(
                 )
             }
             Text(
-                text = track.artist.uppercase(),
+                text = listOfNotNull(track.mixDate, track.artist.uppercase()).joinToString(" · "),
                 style = FieldTypography.labelSmall,
                 color = if (isPlaying) { if (skin.isLcd) skin.accent else skin.accent.copy(alpha = 0.8f) } else skin.dim,
                 maxLines = 1,

@@ -190,6 +190,7 @@ class AndroidAutoLibrary(private val context: Context) {
                 MediaMetadata.Builder()
                     .setTitle(track.title)
                     .setArtist(track.artist)
+                    .setSubtitle(listOfNotNull(track.mixDate, track.artist).joinToString(" · "))
                     .setAlbumTitle(track.folderName)
                     .setDurationMs(track.duration)
                     .setDescription("${track.extension} · ${formatDuration(track.duration)}")

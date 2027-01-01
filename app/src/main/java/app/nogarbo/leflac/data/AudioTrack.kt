@@ -10,7 +10,8 @@ data class AudioTrack(
     val uri: Uri,
     val folderName: String,
     val size: Long,
-    val mimeType: String
+    val mimeType: String,
+    val mixDate: String? = null
 ) {
     val bitrate: Long
         get() = if (duration > 0) (size * 8) / (duration / 1000) / 1000 else 0

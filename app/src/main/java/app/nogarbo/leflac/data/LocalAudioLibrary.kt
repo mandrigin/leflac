@@ -29,7 +29,7 @@ data class LocalAudioLibrarySnapshot(
         val words = query.trim().split(Regex("\\s+")).filter(String::isNotBlank)
         if (words.isEmpty()) return emptyList()
         return allTracks.filter { track ->
-            val haystack = "${track.title} ${track.artist} ${track.folderName}"
+            val haystack = "${track.title} ${track.artist} ${track.folderName} ${track.mixDate.orEmpty()}"
             words.all { word -> haystack.contains(word, ignoreCase = true) }
         }
     }
@@ -51,6 +51,8 @@ class LocalAudioLibrary(
 ) : AutoCloseable {
     private val context = context.applicationContext
     private val cacheLock = Any()
+    private val scanLock = Any()
+    private var revision = 0L
     @Volatile private var cachedSnapshot: LocalAudioLibrarySnapshot? = null
     private val contentObserver = if (observeChanges) {
         object : android.database.ContentObserver(Handler(Looper.getMainLooper())) {
@@ -73,19 +75,24 @@ class LocalAudioLibrary(
         }
         cachedSnapshot?.let { return it }
 
-        return synchronized(cacheLock) {
+        // A MediaStore callback on the main thread must never wait on file I/O.
+        return synchronized(scanLock) {
             cachedSnapshot?.let { return@synchronized it }
+            val started = synchronized(cacheLock) { revision }
             val tracks = try {
                 queryTracks()
             } catch (_: SecurityException) {
                 return@synchronized LocalAudioLibrarySnapshot(false, emptyList())
             }
-            LocalAudioLibrarySnapshot(true, tracks).also { cachedSnapshot = it }
+            LocalAudioLibrarySnapshot(true, tracks).also {
+                synchronized(cacheLock) { if (revision == started) cachedSnapshot = it }
+            }
         }
     }
 
     fun invalidate() {
         synchronized(cacheLock) {
+            revision++
             cachedSnapshot = null
         }
         onInvalidated()
@@ -111,6 +118,23 @@ class LocalAudioLibrary(
         return ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
     }
 
+    private companion object {
+        // Rescans and the car browser reuse successful reads within this process.
+        val dates = android.util.LruCache<String, String>(1024)
+    }
+
+    private fun mixDate(uri: android.net.Uri, generation: Long, mime: String, year: Int): String? {
+        val fallback = year.takeIf { it in 1000..9999 }?.toString()
+        if (!mime.contains("flac", ignoreCase = true)) return fallback
+        val key = "$uri:$generation"
+        dates.get(key)?.let { return it.ifEmpty { fallback } }
+        return runCatching {
+            val date = context.contentResolver.openInputStream(uri)?.use(MixDate::read)
+            dates.put(key, date.orEmpty())
+            date
+        }.getOrNull() ?: fallback
+    }
+
     private fun queryTracks(): List<AudioTrack> {
         val collection = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
         val useBuckets = Build.VERSION.SDK_INT >= 29
@@ -121,6 +145,8 @@ class LocalAudioLibrary(
                 MediaStore.Audio.Media.ARTIST,
                 MediaStore.Audio.Media.DURATION,
                 MediaStore.Audio.Media.BUCKET_DISPLAY_NAME,
+                MediaStore.Audio.Media.YEAR,
+                MediaStore.Audio.Media.GENERATION_MODIFIED,
                 MediaStore.Audio.Media.SIZE,
                 MediaStore.Audio.Media.MIME_TYPE
             )
@@ -132,6 +158,8 @@ class LocalAudioLibrary(
                 MediaStore.Audio.Media.ARTIST,
                 MediaStore.Audio.Media.DURATION,
                 MediaStore.Audio.Media.DATA,
+                MediaStore.Audio.Media.YEAR,
+                MediaStore.Audio.Media.GENERATION_MODIFIED,
                 MediaStore.Audio.Media.SIZE,
                 MediaStore.Audio.Media.MIME_TYPE
             )
@@ -158,6 +186,8 @@ class LocalAudioLibrary(
             val artistColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
             val durationColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
             val sizeColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.SIZE)
+            val yearColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.YEAR)
+            val generationColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.GENERATION_MODIFIED)
             val mimeColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.MIME_TYPE)
             @Suppress("DEPRECATION")
             val folderColumn = cursor.getColumnIndexOrThrow(
@@ -172,18 +202,27 @@ class LocalAudioLibrary(
                 } else {
                     rawFolder?.let { java.io.File(it).parentFile?.name } ?: "Root"
                 }
+                val uri = ContentUris.withAppendedId(collection, id)
+                val duration = cursor.getLong(durationColumn)
+                val mime = cursor.getString(mimeColumn) ?: "audio/*"
                 tracks += AudioTrack(
                     id = id,
                     title = cursor.getString(titleColumn) ?: "Unknown Track",
                     artist = cursor.getString(artistColumn) ?: "Unknown Artist",
-                    duration = cursor.getLong(durationColumn),
-                    uri = ContentUris.withAppendedId(collection, id),
+                    duration = duration,
+                    uri = uri,
                     folderName = folder,
                     size = cursor.getLong(sizeColumn),
-                    mimeType = cursor.getString(mimeColumn) ?: "audio/*"
+                    mimeType = mime,
+                    mixDate = if (duration >= LocalAudioLibrarySnapshot.MIX_DURATION_THRESHOLD_MS)
+                        mixDate(uri, cursor.getLong(generationColumn), mime, cursor.getInt(yearColumn))
+                    else null
                 )
             }
         }
-        return tracks
+        // Keep the song order intact. Use the same order for the ledger, NEXT and Android Auto.
+        val mixes = tracks.filter { it.duration >= LocalAudioLibrarySnapshot.MIX_DURATION_THRESHOLD_MS }
+            .groupBy { it.artist }.values.flatMap { it.sortedByDescending(AudioTrack::mixDate) }.iterator()
+        return tracks.map { if (it.duration >= LocalAudioLibrarySnapshot.MIX_DURATION_THRESHOLD_MS) mixes.next() else it }
     }
 }
