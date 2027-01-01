@@ -83,5 +83,10 @@ int main() {
     printf("%d packets, %d with signal, %d invalid, %d event replies\n",
            packets, signalPackets, invalid, replies);
     printf("%d silent packets across track boundaries after seek\n", silentAfterSeek);
-    return silentAfterSeek == 0 && packets > 3900 && signalPackets > 3400 && invalid == 0 && replies >= 7 ? 0 : 1;
+    // Both Android fixtures change volume after launch, then restore 25%.
+    const auto* level = rx.last("SET_PARAMETER");
+    const bool controls = rx.count("SET_PARAMETER") >= 3 && level &&
+        level->body == "volume: -22.500000";
+    printf("%d volume updates, returned to 25%%: %s\n", rx.count("SET_PARAMETER"), controls ? "yes" : "no");
+    return controls && silentAfterSeek == 0 && packets > 3900 && signalPackets > 3400 && invalid == 0 && replies >= 7 ? 0 : 1;
 }

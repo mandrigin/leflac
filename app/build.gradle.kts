@@ -41,6 +41,11 @@ android {
         }
     }
 
+    sourceSets["airplay"].apply {
+        java.srcDir("../sender/src/main/java")
+        assets.srcDir("../sender/src/main/assets")
+    }
+
     buildTypes {
         release {
             // Explicit opt-in for GitHub sideload upgrades from the existing APKs.

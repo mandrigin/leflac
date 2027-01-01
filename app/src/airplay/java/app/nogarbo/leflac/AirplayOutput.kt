@@ -21,22 +21,6 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 
-internal object NativeAirplay {
-    init { System.loadLibrary("leairplay") }
-
-    external fun open(host: String, port: Int): Long
-    external fun pump(session: Long): Int
-    external fun close(session: Long)
-    external fun control(session: Long, seconds: Int, volume: Int)
-    external fun health(session: Long, output: IntArray)
-    external fun attach(session: Long, rate: Int): Long
-    external fun release(stream: Long)
-    external fun play(stream: Long, playing: Boolean)
-    external fun position(stream: Long): Long
-    external fun write(stream: Long, buffer: ByteBuffer, offset: Int, bytes: Int, channels: Int, gain: Float): Int
-    external fun end(stream: Long)
-}
-
 // One network worker owns the RTSP session. Media3 can replace the PCM stream
 // on every seek without reconnecting or racing the worker's final teardown.
 internal data class StreamHealth(val fillMs: Int = 0, val shortPackets: Int = 0, val retries: Int = 0)

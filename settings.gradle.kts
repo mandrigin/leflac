@@ -17,4 +17,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "LeFLAC"
-include(":app")
+include(":app", ":tx")

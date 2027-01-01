@@ -20,6 +20,6 @@ target_link_libraries(
 
 if(LE_AIRPLAY)
     add_subdirectory(../../../../third_party/airplay sender)
-    add_library(leairplay SHARED ../../airplay/cpp/output.cpp)
+    add_library(leairplay SHARED ../../../../sender/src/main/cpp/output.cpp)
     target_link_libraries(leairplay PRIVATE raop)
 endif()

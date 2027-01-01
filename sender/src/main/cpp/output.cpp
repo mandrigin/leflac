@@ -13,12 +13,20 @@ using namespace fxchain;
 using namespace std::chrono_literals;
 using Clock = RaopSender::Clock;
 
+#ifdef LF_TX
+constexpr int kRingSeconds = 1; // real-time capture, 80–240 ms pre-roll
+constexpr auto kSenderName = "LF-1 TX";
+#else
+constexpr int kRingSeconds = 8; // Media3 can decode ahead
+constexpr auto kSenderName = "LE FLAC";
+#endif
+
 // One stream per Media3 output. The network thread can finish an in-flight
 // packet safely after a seek because it retains its own reference.
 struct Stream {
     // Stereo samples. Keep a bounded allocation, independently limit how
     // much the renderer queues so changing the reserve never discards PCM.
-    explicit Stream(int hz, int seconds) : rate(hz), ring(size_t(hz) * 2 * 8), reserve(seconds) {}
+    explicit Stream(int hz, int seconds) : rate(hz), ring(size_t(hz) * 2 * kRingSeconds), reserve(seconds) {}
     const int rate;
     RingBuffer<int16_t> ring;
     std::atomic<int> reserve;
@@ -49,7 +57,7 @@ using Ref = std::shared_ptr<Stream>;
 struct Session {
     std::mutex lock;
     Ref requested;
-    int reserve = 4;
+    int reserve = std::min(4, kRingSeconds);
     std::atomic<int> volume{-1};
     uint64_t starved = 0;
 
@@ -107,7 +115,7 @@ Java_app_nogarbo_leflac_NativeAirplay_open(JNIEnv* env, jobject, jstring host, j
         std::string address(ip);
         env->ReleaseStringUTFChars(host, ip);
         RaopIdentity identity;
-        identity.name = "LE FLAC";
+        identity.name = kSenderName;
         s->sender.setIdentity(identity);
         s->sender.setStrictReceiverAuth(true);
         s->sender.setAuth(RaopDeviceInfo::Auth::HapTransient, true, address, {}, {});
@@ -168,7 +176,7 @@ Java_app_nogarbo_leflac_NativeAirplay_write(JNIEnv* env, jobject, jlong ptr, job
         jlong(offset) + bytes > env->GetDirectBufferCapacity(buffer)) return -1;
     const auto* pcm = reinterpret_cast<const int16_t*>(data + offset);
     // Leave a frame for the linear resampler's final right neighbour.
-    const size_t limit = size_t(out.rate) * out.reserve.load();
+    const size_t limit = size_t(out.rate) * std::min(out.reserve.load(), kRingSeconds);
     const size_t used = out.ring.availableRead() / 2;
     const size_t room = limit - std::min(limit, used);
     if (room <= 1) return 0;

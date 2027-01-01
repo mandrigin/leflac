@@ -19,7 +19,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
 
-internal data class Speaker(val name: String, val host: String, val port: Int, val model: String = "")
 internal data class Route(val speaker: Speaker? = null, val connecting: Boolean = false, val volume: Int = 25) {
     val onHomePod: Boolean get() = !connecting && speaker?.isHomePod == true
 }

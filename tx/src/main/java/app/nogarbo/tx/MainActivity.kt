@@ -1,0 +1,172 @@
+package app.nogarbo.tx
+
+import android.Manifest
+import android.app.Activity
+import android.app.NotificationManager
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.media.projection.MediaProjectionManager
+import android.os.Bundle
+import android.os.Process
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.nogarbo.leflac.Speaker
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+class MainActivity : ComponentActivity() {
+    internal var lastTouch by mutableLongStateOf(android.os.SystemClock.elapsedRealtime())
+        private set
+
+    override fun onUserInteraction() {
+        super.onUserInteraction()
+        lastTouch = android.os.SystemClock.elapsedRealtime()
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+        )
+        setContent { Transmitter() }
+    }
+}
+
+private data class Patch(val sources: List<Input>, val selected: Input, val depth: BufferDepth, val levels: Levels)
+
+@Composable
+private fun MainActivity.Transmitter() {
+    val status by TxService.status.collectAsStateWithLifecycle()
+    val engaged = status.stage.active
+    val monitoring = status.stage == Stage.MONITOR
+    val routing = status.stage == Stage.LIVE || status.stage == Stage.CONNECTING
+    // Deliberately ephemeral. Never replay a pending request after process
+    // death, configuration change, denied permission or cancelled consent.
+    var request by remember { mutableStateOf<Patch?>(null) }
+    var warning by remember { mutableStateOf("") }
+    val sources = status.inputs
+    var receiver by remember { mutableStateOf<Speaker?>(null) }
+    var depth by rememberSaveable { mutableStateOf(BufferDepth.SHORT) }
+    var levels by rememberSaveable { mutableStateOf(status.levels) }
+    var wasEngaged by rememberSaveable { mutableStateOf(engaged) }
+    LaunchedEffect(engaged) {
+        if (wasEngaged && !engaged) levels = levels.copy(out = START_VOLUME)
+        wasEngaged = engaged
+    }
+    var picker by remember { mutableStateOf("") }
+    val grant = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val patch = request
+        request = null
+        if (result.resultCode == Activity.RESULT_OK && result.data != null && patch != null) {
+            TxService.monitor(this, patch.sources, result.resultCode, result.data!!, patch.depth, patch.levels)
+            if (TxService.status.value.stage == Stage.OPENING) rememberPick(patch.selected)
+        } else warning = "Sharing cancelled. Output off."
+    }
+    fun consent() {
+        if (request == null) return
+        if (!getSystemService(NotificationManager::class.java)!!.areNotificationsEnabled()) {
+            request = null
+            warning = "Enable TX notifications to keep Stop available."
+            return
+        }
+        try {
+            grant.launch(getSystemService(MediaProjectionManager::class.java)!!.createScreenCaptureIntent())
+        } catch (_: RuntimeException) {
+            request = null
+            warning = "Android playback sharing unavailable."
+        }
+    }
+    val permissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        if (it.values.all { ok -> ok } && it.isNotEmpty()) consent()
+        else {
+            request = null
+            warning = "Access denied. Check TX permissions in Android settings."
+        }
+    }
+
+    LaunchedEffect(engaged) { if (!engaged) picker = "" }
+    if (powerSavingDisplay(status, picker.isEmpty())) return
+    Console(status, sources, if (routing) status.speaker else receiver,
+        warning = warning, pending = request != null || status.stage == Stage.OPENING,
+        depth = if (routing) status.depth else depth, setDepth = { depth = it },
+        levels = if (engaged) status.levels else levels,
+        setLevel = { fader, value ->
+            if (!engaged || monitoring || status.stage == Stage.LIVE) {
+                levels = status.levels.takeIf { engaged }?.set(fader, value) ?: levels.set(fader, value)
+                if (engaged) TxService.setLevel(fader, value)
+            }
+        },
+        choose = { picker = it; warning = "" },
+        start = {
+            if (monitoring && request == null && lifecycle.currentState == androidx.lifecycle.Lifecycle.State.RESUMED) {
+                receiver?.let { TxService.transmit(it, depth) }
+            }
+        },
+        stop = { TxService.stop(this) })
+    if ((!engaged || monitoring) && picker.isNotEmpty()) {
+        val close = { picker = "" }
+        if (picker == "OUT") Speakers(this, close) {
+            if (receiver != it) {
+                levels = levels.copy(out = START_VOLUME)
+                TxService.setLevel(Fader.OUT, START_VOLUME)
+            }
+            receiver = it
+            close()
+        }
+        else Sources(this, sources, if (picker == "A") 0 else 1, close) { selected ->
+            val index = if (picker == "A") 0 else 1
+            close()
+            levels = if (monitoring) status.levels else levels
+            if (selected == null && index == 0 && sources.size == 2) {
+                levels = levels.copy(a = levels.b, b = 100)
+            }
+            val next = sources.toMutableList().apply {
+                if (index < size) removeAt(index)
+                if (selected != null) add(minOf(index, size), selected)
+            }
+            if (next.isEmpty()) {
+                TxService.stop(this)
+            } else if (monitoring) {
+                if (next != sources) {
+                    TxService.repatch(next, levels)
+                    if (selected != null) rememberPick(selected)
+                }
+            } else if (selected != null && request == null && validSelection(next, Process.myUid())) {
+                request = Patch(next, selected, depth, levels)
+                warning = ""
+                val needed = listOf(Manifest.permission.POST_NOTIFICATIONS, Manifest.permission.RECORD_AUDIO)
+                    .filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+                if (needed.isEmpty()) consent() else permissions.launch(needed.toTypedArray())
+            }
+        }
+    }
+}
+
+private fun Context.rememberPick(input: Input) {
+    val history = getSharedPreferences("input_counts", Context.MODE_PRIVATE)
+    val count = history.getInt(input.pkg, 0)
+    if (count < Int.MAX_VALUE) history.edit().putInt(input.pkg, count + 1).apply()
+}
+
+@Suppress("DEPRECATION")
+internal suspend fun launchers(context: Context): List<Input> = withContext(Dispatchers.IO) {
+    val pm = context.packageManager
+    val counts = context.getSharedPreferences("input_counts", Context.MODE_PRIVATE).all
+    pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
+        .distinctBy { it.activityInfo.packageName }.mapNotNull { entry ->
+            val app = entry.activityInfo.applicationInfo
+            if (app.uid == Process.myUid() || !Process.isApplicationUid(app.uid)) return@mapNotNull null
+            val info = runCatching { pm.getPackageInfo(app.packageName,0) }.getOrNull() ?: return@mapNotNull null
+            if (info.sharedUserId != null) return@mapNotNull null
+            Input(app.packageName, entry.loadLabel(pm).toString(), app.uid)
+        }.sortedWith(inputOrder(counts))
+}

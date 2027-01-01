@@ -1,0 +1,6 @@
+cmake_minimum_required(VERSION 3.22.1)
+project(tx)
+add_subdirectory(../../../../third_party/airplay sender)
+add_library(leairplay SHARED ../../../../sender/src/main/cpp/output.cpp)
+target_link_libraries(leairplay PRIVATE raop)
+target_compile_definitions(leairplay PRIVATE LF_TX=1)
