@@ -25,7 +25,7 @@ class AndroidAutoLibrary(private val context: Context) {
 
     fun rootItem(scheme: AndroidAutoVisualScheme): MediaItem = browsableItem(
         id = ROOT_ID,
-        title = "LE FLAC",
+        title = context.getString(R.string.app_name),
         subtitle = "Local library · ${scheme.name} art",
         mediaType = MediaMetadata.MEDIA_TYPE_FOLDER_MIXED,
         scheme = scheme,
@@ -40,10 +40,19 @@ class AndroidAutoLibrary(private val context: Context) {
         if (!snapshot.hasPermission) return listOf(permissionItem(scheme))
         if (snapshot.allTracks.isEmpty()) return listOf(noMediaItem(scheme))
         return buildList {
+            // The first tab is opened automatically by many hosts. Put a
+            // playable list there even on a fresh install with no listening history.
             if (snapshot.songs.isNotEmpty()) add(browsableItem(
-                id = HOT_ID,
-                title = "Hot now",
-                subtitle = "Your current heat",
+                id = ALL_TRACKS_ID,
+                title = "All songs",
+                subtitle = "Every song on deck",
+                mediaType = MediaMetadata.MEDIA_TYPE_FOLDER_MIXED,
+                scheme = scheme
+            ))
+            if (snapshot.mixes.isNotEmpty()) add(browsableItem(
+                id = MIXES_ID,
+                title = "Mixes",
+                subtitle = "Long-form tapes",
                 mediaType = MediaMetadata.MEDIA_TYPE_PLAYLIST,
                 scheme = scheme
             ))
@@ -55,18 +64,11 @@ class AndroidAutoLibrary(private val context: Context) {
                 scheme = scheme,
                 childBrowsableStyle = MediaConstants.EXTRAS_VALUE_CONTENT_STYLE_GRID_ITEM
             ))
-            if (snapshot.mixes.isNotEmpty()) add(browsableItem(
-                id = MIXES_ID,
-                title = "Mixes",
-                subtitle = "Long-form tapes",
-                mediaType = MediaMetadata.MEDIA_TYPE_PLAYLIST,
-                scheme = scheme
-            ))
             if (snapshot.songs.isNotEmpty()) add(browsableItem(
-                id = ALL_TRACKS_ID,
-                title = "All songs",
-                subtitle = "Every song on deck",
-                mediaType = MediaMetadata.MEDIA_TYPE_FOLDER_MIXED,
+                id = HOT_ID,
+                title = "Hot now",
+                subtitle = "Your current heat",
+                mediaType = MediaMetadata.MEDIA_TYPE_PLAYLIST,
                 scheme = scheme
             ))
         }
@@ -212,7 +214,7 @@ class AndroidAutoLibrary(private val context: Context) {
         .setMediaMetadata(
             MediaMetadata.Builder()
                 .setTitle("Phone setup required")
-                .setSubtitle("When safely parked, open LE FLAC on your phone and allow Music and audio")
+                .setSubtitle("When safely parked, open ${context.getString(R.string.app_name)} on your phone and allow Music and audio")
                 .setArtworkUri(artworkUri(scheme))
                 .setMediaType(MediaMetadata.MEDIA_TYPE_FOLDER_MIXED)
                 .setIsBrowsable(true)
@@ -278,13 +280,8 @@ class AndroidAutoLibrary(private val context: Context) {
             .build()
     }
 
-    fun artworkUri(scheme: AndroidAutoVisualScheme): Uri {
-        val resource = when (scheme) {
-            AndroidAutoVisualScheme.POCKET -> R.drawable.car_art_pocket
-            AndroidAutoVisualScheme.FIELD -> R.drawable.car_art_field
-        }
-        return Uri.parse("android.resource://${context.packageName}/$resource")
-    }
+    fun artworkUri(scheme: AndroidAutoVisualScheme): Uri =
+        Uri.parse("content://${context.packageName}.carart/${scheme.storedValue}")
 
     companion object {
         const val ROOT_ID = "leflac:root"

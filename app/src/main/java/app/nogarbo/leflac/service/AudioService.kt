@@ -1,5 +1,9 @@
 package app.nogarbo.leflac.service
 
+import app.nogarbo.leflac.data.stamp
+import app.nogarbo.leflac.data.DeckLink
+import app.nogarbo.leflac.data.QUEUE
+import app.nogarbo.leflac.data.queueRevision
 import android.app.PendingIntent
 import android.content.Intent
 import androidx.annotation.OptIn
@@ -15,6 +19,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.common.MediaMetadata
 import androidx.media3.session.LibraryResult
+import androidx.media3.session.MediaConstants
 import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaLibraryService.LibraryParams
 import androidx.media3.session.MediaLibraryService.MediaLibrarySession
@@ -58,6 +63,8 @@ class AudioService : MediaLibraryService() {
         )
     }
     private val playbackPrefs by lazy { getSharedPreferences("flac_prefs", MODE_PRIVATE) }
+    private var restoredRevision = -1L
+    private var restoring = false
     private var trackedMediaId: String? = null
     private var trackedDurationMs = 0L
     private var trackedListenedMs = 0L
@@ -115,6 +122,9 @@ class AudioService : MediaLibraryService() {
                     .build(),
                 true
             )
+            // A steering-wheel PREV is a track change even deep into a mix.
+            // At the beginning of the rail Media3 still restarts the item.
+            .setMaxSeekToPreviousPositionMs(Long.MAX_VALUE)
             .setHandleAudioBecomingNoisy(true)
             .build()
 
@@ -122,8 +132,17 @@ class AudioService : MediaLibraryService() {
         player.addListener(object : androidx.media3.common.Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 PlaybackBus.isPlaying.value = isPlaying
-                if (!isPlaying) flushMixSegmentHeat()
+                if (!isPlaying) {
+                    flushMixSegmentHeat()
+                    flushRuntime()
+                }
                 persistPlaybackState()
+            }
+
+            override fun onPositionDiscontinuity(
+                oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int
+            ) {
+                if (reason == Player.DISCONTINUITY_REASON_SEEK) persistPlaybackState()
             }
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
@@ -163,7 +182,7 @@ class AudioService : MediaLibraryService() {
             ) {
                 if (player.duration > 0L) trackedDurationMs = player.duration
                 publishUpNext()
-                persistPlaybackState()
+                if (reason == Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) persistPlaybackState()
             }
 
             override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
@@ -201,6 +220,12 @@ class AudioService : MediaLibraryService() {
 
         mediaSession = MediaLibrarySession.Builder(this, player, LibraryCallback())
             .setSessionActivity(pendingIntent)
+            // Use standard skip actions. Custom buttons in these slots suppress
+            // ACTION_SKIP_TO_PREVIOUS/NEXT on Media3's legacy session bridge.
+            .setSessionExtras(android.os.Bundle().apply {
+                putBoolean(MediaConstants.EXTRAS_KEY_SLOT_RESERVATION_SEEK_TO_PREV, true)
+                putBoolean(MediaConstants.EXTRAS_KEY_SLOT_RESERVATION_SEEK_TO_NEXT, true)
+            })
             .build()
 
         restoreTimelineWithoutAutoplay()
@@ -211,7 +236,7 @@ class AudioService : MediaLibraryService() {
     }
 
     override fun onDestroy() {
-        persistPlaybackState()
+        if (player.playWhenReady) persistPlaybackState()
         settleTrackedPlay()
         flushRuntime()
         try {
@@ -305,7 +330,9 @@ class AudioService : MediaLibraryService() {
     }
 
     private fun persistPlaybackState() {
-        if (!::player.isInitialized) return
+        if (!::player.isInitialized || restoring) return
+        val mediaId = player.currentMediaItem?.mediaId ?: return
+        val position = player.currentPosition.coerceAtLeast(0L)
         val pendingJson = JSONArray().apply {
             UpNextQueue.pendingItems(player).forEach { item ->
                 put(item.mediaId)
@@ -323,18 +350,19 @@ class AudioService : MediaLibraryService() {
                 }
             }
         }.toString()
-        val editor = playbackPrefs.edit()
+        // An artwork-only refresh of a paused player must not give an old
+        // rail a newer timestamp than the companion's actual playback.
+        if (playbackPrefs.getString(PREF_LAST_MEDIA_ID, null) == mediaId &&
+            playbackPrefs.getLong(PREF_LAST_POSITION_MS, -1) == position &&
+            playbackPrefs.getString(PREF_UP_NEXT_MEDIA_IDS, null) == pendingJson &&
+            playbackPrefs.getString(PREF_FUTURE_MEDIA_IDS, null) == futureJson) return
+        playbackPrefs.edit().stamp(QUEUE)
             .putString(PREF_UP_NEXT_MEDIA_IDS, pendingJson)
             .putString(PREF_FUTURE_MEDIA_IDS, futureJson)
-        val mediaId = player.currentMediaItem?.mediaId
-        if (mediaId == null) {
-            editor.apply()
-            return
-        }
-        editor
             .putString(PREF_LAST_MEDIA_ID, mediaId)
-            .putLong(PREF_LAST_POSITION_MS, player.currentPosition.coerceAtLeast(0L))
+            .putLong(PREF_LAST_POSITION_MS, position)
             .apply()
+        restoredRevision = playbackPrefs.queueRevision()
     }
 
     private fun publishUpNext() {
@@ -457,18 +485,29 @@ class AudioService : MediaLibraryService() {
         return insertPriorityAfterCurrent(identifiedBase, base.second, restored) to base.second
     }
 
-    private fun restoreTimelineWithoutAutoplay() {
+    fun restoreTimelineWithoutAutoplay(sync: Boolean = true) {
+        if (instance !== this || player.playWhenReady) return
+        val previous = restoredRevision
         libraryExecutor.execute {
+            if (sync) DeckLink.pull(applicationContext)
+            val revision = playbackPrefs.queueRevision()
+            if (previous == revision) return@execute
             val mediaId = playbackPrefs.getString(PREF_LAST_MEDIA_ID, null) ?: return@execute
             val snapshot = localLibrary.load()
             val restored = restoredQueue(snapshot, mediaId) ?: return@execute
             val positionMs = playbackPrefs.getLong(PREF_LAST_POSITION_MS, 0L).coerceAtLeast(0L)
             serviceScope.launch {
-                if (player.mediaItemCount == 0) {
+                // A command received while loading always wins. Loading the
+                // other edition's saved rail must not create a newer revision.
+                if (player.playWhenReady || previous != restoredRevision ||
+                    revision != playbackPrefs.queueRevision()) return@launch
+                restoring = true
+                try {
                     player.setMediaItems(restored.first, restored.second, positionMs)
                     player.prepare()
-                    // Preparation is local and paused; never set playWhenReady
-                    // merely because a phone/car controller connected.
+                    restoredRevision = revision
+                } finally {
+                    restoring = false
                 }
             }
         }
@@ -660,7 +699,7 @@ class AudioService : MediaLibraryService() {
     private fun flushRuntime() {
         if (runtimePendingMs <= 0L) return
         val total = playbackPrefs.getLong("runtime_ms", 0L) + runtimePendingMs
-        playbackPrefs.edit().putLong("runtime_ms", total).apply()
+        playbackPrefs.edit().stamp("runtime_ms").putLong("runtime_ms", total).apply()
         runtimePendingMs = 0L
     }
 
@@ -674,6 +713,10 @@ class AudioService : MediaLibraryService() {
                 .setAvailablePlayerCommands(
                     MediaSession.ConnectionResult.DEFAULT_PLAYER_COMMANDS
                         .buildUpon()
+                        // Keep absolute scrubbing and track navigation. Advertising
+                        // interval skips lets some hosts replace PREV/NEXT with ±10s.
+                        .remove(Player.COMMAND_SEEK_BACK)
+                        .remove(Player.COMMAND_SEEK_FORWARD)
                         .remove(Player.COMMAND_SET_SHUFFLE_MODE)
                         .build()
                 )
@@ -807,7 +850,8 @@ class AudioService : MediaLibraryService() {
             // Phone queues already contain playable URIs; resolve these on the
             // session thread so a following play-now command cannot be overtaken
             // by a deferred add from the previous context.
-            if (mediaItems.isNotEmpty() && mediaItems.all { it.localConfiguration?.uri != null }) {
+            val localController = controller.uid == applicationInfo.uid
+            if (localController && mediaItems.isNotEmpty() && mediaItems.all { it.localConfiguration?.uri != null }) {
                 val resolved = samePoolItems(mediaItems, null, null)
                 return Futures.immediateFuture(
                     MediaSession.MediaItemsWithStartPosition(
@@ -888,6 +932,10 @@ class AudioService : MediaLibraryService() {
             snapshot: app.nogarbo.leflac.data.LocalAudioLibrarySnapshot
         ): String? {
             if (snapshot.findByMediaId(requested.mediaId) != null) return requested.mediaId
+            // Some projected hosts send playFromUri instead of playFromMediaId.
+            // Resolve both to the full rail so NEXT remains available.
+            val uri = requested.requestMetadata.mediaUri ?: requested.localConfiguration?.uri
+            if (uri != null && snapshot.findByMediaId(uri.toString()) != null) return uri.toString()
             val extras = requested.requestMetadata.extras ?: android.os.Bundle.EMPTY
             val title = extras.getString(android.provider.MediaStore.EXTRA_MEDIA_TITLE)
             val artist = extras.getString(android.provider.MediaStore.EXTRA_MEDIA_ARTIST)

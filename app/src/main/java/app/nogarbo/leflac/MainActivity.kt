@@ -1,5 +1,6 @@
 package app.nogarbo.leflac
 
+import app.nogarbo.leflac.data.stamp
 import android.os.Bundle
 import android.content.Intent
 import androidx.activity.ComponentActivity
@@ -38,10 +39,7 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 import androidx.compose.ui.zIndex
 import androidx.lifecycle.viewmodel.compose.viewModel
-import app.nogarbo.leflac.ui.theme.ChassisBeige
 import app.nogarbo.leflac.ui.theme.FieldTheme
-import app.nogarbo.leflac.ui.theme.GridLines
-import app.nogarbo.leflac.ui.theme.SafetyOrange
 
 @androidx.compose.foundation.ExperimentalFoundationApi
 class MainActivity : ComponentActivity() {
@@ -128,6 +126,20 @@ class MainActivity : ComponentActivity() {
                 )
                 val resumed by resumeGeneration.collectAsState()
                 LaunchedEffect(resumed) { synchronizeAudioPermission() }
+                LaunchedEffect(resumed, hasPermission) {
+                    if (!hasPermission || resumed == 0L) return@LaunchedEffect
+                    val service = app.nogarbo.leflac.service.AudioService.instance
+                    val idle = !playbackViewModel.isPlaying.value
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        app.nogarbo.leflac.data.DeckLink.pull(applicationContext, includeQueue = idle)
+                    }
+                    themeMode = devicePrefs.getInt("theme_mode", 0)
+                    voiceOn = devicePrefs.getBoolean("ui_voice", false)
+                    androidAutoVisualScheme = app.nogarbo.leflac.data.AndroidAutoVisualScheme.read(this@MainActivity)
+                    playbackViewModel.refreshRailSetting()
+                    libraryViewModel.refreshHotTracks()
+                    service?.restoreTimelineWithoutAutoplay(sync = false)
+                }
                 val isPlaying by playbackViewModel.isPlaying.collectAsState()
                 val duration by playbackViewModel.duration.collectAsState()
                 val spectrum by playbackViewModel.spectrum.collectAsState()
@@ -319,15 +331,19 @@ class MainActivity : ComponentActivity() {
                         ) {
                             // val spectrum by playbackViewModel.spectrum.collectAsState() // Lifted to top level
 
-                            // LAYER 0: HEADPHONES WATERMARK
-                            if (isHeadphonesConnected) {
-                                app.nogarbo.leflac.ui.components.HeadphonesIcon(
-                                    modifier = Modifier
-                                        .size(if (isLandscape) 130.dp else if (isCompactHeight) 160.dp else 200.dp)
-                                        .align(Alignment.TopEnd)
-                                        .offset(x = if (isLandscape) 30.dp else if (isCompactHeight) 40.dp else 50.dp, y = (-16).dp), // Offset to sit nicely in corner
-                                    color = skin.watermark // Ghost look
-                                )
+                            // LAYER 0: the active output, behind the printed title.
+                            val ghostSize = if (isLandscape) 130.dp else if (isCompactHeight) 160.dp else 200.dp
+                            OutputWatermark(
+                                Modifier.align(Alignment.TopEnd)
+                                    .size(ghostSize * if (isMixPlaying) 0.54f else 0.78f)
+                            ) {
+                                if (isHeadphonesConnected) {
+                                    app.nogarbo.leflac.ui.components.HeadphonesIcon(
+                                        modifier = Modifier.size(ghostSize).align(Alignment.TopEnd)
+                                            .offset(x = ghostSize / 4, y = (-16).dp),
+                                        color = skin.watermark
+                                    )
+                                }
                             }
 
                             // LAYER 0b: MIXTAPE — the cassette IS the mix ornament: shifted
@@ -924,7 +940,7 @@ class MainActivity : ComponentActivity() {
                                 themeMode = themeMode,
                                 onThemeModeChange = {
                                     themeMode = it
-                                    devicePrefs.edit().putInt("theme_mode", it).apply()
+                                    devicePrefs.edit().stamp("theme_mode").putInt("theme_mode", it).apply()
                                 },
                                 androidAutoVisualScheme = androidAutoVisualScheme,
                                 onAndroidAutoVisualSchemeChange = { scheme ->
@@ -940,7 +956,7 @@ class MainActivity : ComponentActivity() {
                                 voiceOn = voiceOn,
                                 onVoiceChange = {
                                     voiceOn = it
-                                    devicePrefs.edit().putBoolean("ui_voice", it).apply()
+                                    devicePrefs.edit().stamp("ui_voice").putBoolean("ui_voice", it).apply()
                                 },
                                 onTap = ::closeRear
                             )
@@ -994,6 +1010,7 @@ fun SystemStrip(
     )
     // Hairline plate seam; a solid shade, never an alpha blend
     val seam = skin.dim
+    val narrow = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 410 || gymOn
 
     Row(
         modifier = modifier
@@ -1022,7 +1039,7 @@ fun SystemStrip(
                 .padding(horizontal = 5.dp, vertical = 2.dp)
         ) {
             Text(
-                text = "LF-1",
+                text = androidx.compose.ui.res.stringResource(R.string.app_name),
                 style = stripStyle.copy(fontSize = 9.sp),
                 fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
                 fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
@@ -1070,7 +1087,7 @@ fun SystemStrip(
         Spacer(modifier = Modifier.weight(1f))
         OutputSelector()
         Text(
-            text = "RAIL ${if (isShuffleEnabled) "RNG" else "ORDER"} · ${
+            text = (if (narrow) "" else "RAIL ") + "${if (isShuffleEnabled) "RNG" else "ORDER"} · ${
                 when {
                     !hasMedia -> "STANDBY"
                     cueIndex >= 0 -> String.format("CUE %02d", cueIndex)

@@ -7,6 +7,15 @@ import java.net.Inet4Address
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.callbackFlow
 
+private val homePodModel = Regex("""AudioAccessory(?:1,[12]|(?:Single)?5,1|6,1|11,1)""", RegexOption.IGNORE_CASE)
+private val homePodName = Regex("""\bHomePod\b""", RegexOption.IGNORE_CASE)
+
+// Room names rarely contain the product name. Prefer the advertised model
+// and never mistake a named Apple TV for the speakers it might be paired to.
+internal val Speaker.isHomePod: Boolean
+    get() = if (model.isBlank()) homePodName.containsMatchIn(name)
+        else homePodModel.matches(model) || homePodName.containsMatchIn(model)
+
 // All callbacks, including disposal by Compose, run on the main thread.
 internal fun speakers(context: Context) = callbackFlow {
     val nsd = context.getSystemService(NsdManager::class.java)
@@ -30,7 +39,11 @@ internal fun speakers(context: Context) = callbackFlow {
                     val ip = updated.hostAddresses.filterIsInstance<Inet4Address>()
                         .firstOrNull { !it.isLoopbackAddress && !it.isMulticastAddress && !it.isAnyLocalAddress }
                     if (ip == null || updated.port !in 1..65535) found.remove(name)
-                    else found[name] = Speaker(name, ip.hostAddress!!, updated.port)
+                    else {
+                        val txt = updated.attributes
+                        val model = (txt["model"] ?: txt["am"])?.decodeToString()?.trim().orEmpty()
+                        found[name] = Speaker(name, ip.hostAddress!!, updated.port, model)
+                    }
                     trySend(found.values.toList())
                 }
                 override fun onServiceLost() { if (callbacks[name] === this) remove(name) }

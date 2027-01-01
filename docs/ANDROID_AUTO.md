@@ -1,25 +1,44 @@
 # LE FLAC Android Auto Operator Guide
 
-This guide covers LF-1 1.4.0 on projected Android Auto, with live
-acceptance run targeted at a Honda e. LE FLAC remains offline-only: the car
-browser reads the phone's MediaStore and the app still declares no `INTERNET`
-permission.
+Both LF-1 editions browse MediaStore on the phone. LF-1 OFF has no
+network permissions. LF-1 AP adds local AirPlay output. Choose the desired
+edition in Android Auto's launcher. Examples below use OFF.
+The physical acceptance target is a Honda e.
+
+## If the car shows only a notification
+
+The generic media card can control a playing session even when Android Auto
+has not admitted the app to its media launcher. To choose music from the
+collection, open **LF-1 OFF** or **LF-1 AP** from the Android Auto app
+drawer, then open **All songs**, **Mixes** or **Albums**. Set up the app
+while parked using the [phone preparation steps](#one-time-phone-preparation).
+The Android Auto developer setting for sideloads is separate from Android's
+permission to install APKs. Each head unit controls which lists, search and
+controls it allows while moving. Use voice or wheel controls when appropriate
+and leave screen setup and extended browsing until parked.
 
 ## What the car gets
 
-LE FLAC exposes one Media3 `MediaLibrarySession` backed by the same ExoPlayer
-used by the phone UI. The car can start the service without starting
-`MainActivity` and can:
+Each edition exposes one Media3 `MediaLibrarySession` backed by the same
+ExoPlayer used by its phone UI. The car can start the service independently
+of `MainActivity`.
 
-- browse the relevant Hot now, Albums, Mixes, and All songs destinations;
-- search by title, artist, or folder;
-- resolve voice requests delivered by the host into local playable URIs;
-- play, pause, seek, and use next/previous steering-wheel controls;
-- resume the last local item and position after session recreation;
-- show a safe phone-setup message when Music and audio permission is missing.
+- Browse All songs first, then Mixes, Albums and Hot now when available.
+- Search by title, artist or folder.
+- Resolve voice requests delivered by the host into local playable URIs.
+- Play, pause, seek and use next/previous steering-wheel controls.
+- Resume the last local item and position after session recreation.
+- Show a phone setup message when Music and audio permission is missing.
 
-Songs and mixes keep separate queues. A song selection queues songs; a mix
-selection queues mixes. Android Auto never autoplays merely because it connects.
+Songs and mixes keep separate queues. Selecting a song by ID or URI loads
+the song rail. Selecting a mix loads the mix rail. Connecting does not start
+playback. **PREV** goes to the preceding track even after the first three
+seconds. At the start of the rail it returns to the beginning of the current
+item. **NEXT** requires another item. The session reserves the standard
+transport slots and advertises absolute scrubbing, with the fixed-interval
+rewind and fast-forward commands removed. Android Auto and System UI control
+the final layout. See [Android's playback controls](https://developer.android.com/training/cars/media/enable-playback).
+
 The phone's NEXT ledger shows this complete shared future, while tracks
 scheduled with its long-press loader occupy the priority
 segment immediately after the current item. Natural completion and car NEXT
@@ -58,7 +77,7 @@ The checked-in build uses:
 
 | Component | Version |
 |---|---:|
-| App | 1.4.0 (version code 5) |
+| App | 1.5.0 (version code 11) |
 | Media3 | 1.10.1 |
 | compile SDK | 36 |
 | target SDK | 34 |
@@ -80,7 +99,7 @@ scripts/fetch_glyph_sdk.sh
 ./gradlew connectedOfflineDebugAndroidTest
 adb devices -l
 adb install -r app/build/outputs/apk/offline/debug/app-offline-debug.apk
-adb shell am start -n app.nogarbo.leflac/.MainActivity
+adb shell am start -n app.nogarbo.leflac.offline/app.nogarbo.leflac.MainActivity
 ```
 
 On the current Gradle/Android runner, `connectedOfflineDebugAndroidTest` can uninstall
@@ -92,10 +111,10 @@ required class with `adb shell am instrument` instead of the aggregate task.
 
 `adb install -r` upgrades in place and preserves the app's preferences, play
 history, and analysis cache only when the installed and replacement APKs use
-the same signing key. A different debug key produces
+the same application ID and signing key. A different debug key produces
 `INSTALL_FAILED_UPDATE_INCOMPATIBLE` and requires an uninstall, which clears
-app data. The GitHub test APK is development/debug signed; it is not a store
-distribution build. The Glyph Matrix SDK is downloaded separately because
+app data. The GitHub release APKs are non-debuggable and retain the original
+sideload certificate for upgrades. The Glyph Matrix SDK is downloaded separately because
 Nothing's license does not allow this repository to redistribute it.
 
 ## One-time phone preparation
@@ -106,15 +125,18 @@ Do this while parked:
 2. Grant **Music and audio** when Android asks. A car screen cannot grant phone
    runtime permissions.
 3. Confirm at least one supported local file appears in the phone ledger.
-4. In the Android Auto phone settings, enable developer mode and **Unknown
-   sources** for a directly sideloaded build. A Play internal-test install does
-   not need this sideload exception.
-5. Under Android Auto **Customize launcher**, enable **LE FLAC**, then fully
-   disconnect and reconnect the projection session so the host refreshes its
-   eligible media sources.
-6. Open LE FLAC from the Android Auto app drawer/media-source picker. The
-   generic active-media card is only the shared MediaSession surface; tapping
-   its phone Activity shortcut can correctly produce a parked-only prompt.
+4. For a GitHub sideload, open Android Auto settings on the phone. Expand
+   **Version**, tap **Version and permission info** ten times and confirm
+   developer mode. In the overflow menu open **Developer settings** and
+   enable **Unknown sources** only if you trust the sideloaded apps on this
+   phone. This affects other eligible sideloaded media apps too. A Google
+   Play internal-test install does not need the sideload exception.
+5. Under Android Auto **Customize launcher**, enable **LF-1 OFF** or
+   **LF-1 AP** (or both). Disconnect and reconnect the projection session
+   so the host refreshes its eligible media sources.
+6. Open the desired edition from the Android Auto app drawer or media-source
+   picker. Tapping a phone Activity shortcut on the generic media card can
+   produce a parked-only prompt.
 7. Leave battery optimization at its normal setting initially; Media3 owns the
    foreground media session while playback is active.
 
@@ -131,7 +153,7 @@ Android Auto.
    charge-only cable.
 3. Connect to the Honda e's Android Auto-capable front USB port.
 4. Accept the phone and Honda CONNECT first-run prompts.
-5. Open the Android Auto app launcher and select **LE FLAC**.
+5. Open the Android Auto app launcher and select **LF-1 OFF** or **LF-1 AP**.
 6. Confirm the root opens without first bringing the phone Activity to the
    foreground.
 7. Confirm the default artwork is POCKET.
@@ -157,7 +179,7 @@ until this live matrix is completed.
 
 Run every item while parked unless it explicitly tests an interruption:
 
-- **Discovery:** LE FLAC appears once, not once per controller/session.
+- **Discovery:** One entry appears per enabled edition.
 - **Cold start:** force-stop the phone app, then open it from Android Auto.
 - **Permission denied:** after a clean-data test, the car shows the parked-safe
   phone setup instruction instead of crashing or showing an endless spinner.
@@ -190,6 +212,24 @@ Run every item while parked unless it explicitly tests an interruption:
 
 The official quality and safety gates live in the [car app quality guidelines](https://developer.android.com/docs/quality-guidelines/car-app-quality?category=media).
 
+## Automated transport checks
+
+On a disposable Android emulator with no personal media, install both debug
+APKs and both instrumentation APKs as described in [Editions](EDITIONS.md).
+The test script requires ffmpeg and creates two short sine-wave FLAC files.
+It plays them and changes the saved queue.
+
+```sh
+ANDROID_SERIAL=emulator-5554 scripts/check_car_transport.sh
+```
+
+The tests resolve the manifest service, parse its automotive descriptor,
+decode both public faceplate images, inspect Media3 commands and connect a
+platform MediaBrowser to the exported service. They exercise the first tab,
+play by ID, pause, next, absolute seek, previous beyond the usual restart
+threshold and preparation by URI. These cover the controller bridge. They
+cannot establish Android Auto launcher eligibility or moving-vehicle UI.
+
 ## Desktop Head Unit preflight
 
 Use the current DHU from Android Studio's SDK Tools before the live-car run.
@@ -214,7 +254,7 @@ calls, navigation focus, USB disconnect, and a cold process. See the official
 
 ```sh
 # Discovery and service declaration
-adb shell dumpsys package app.nogarbo.leflac
+adb shell dumpsys package app.nogarbo.leflac.offline
 
 # Active Media3/legacy session state
 adb shell dumpsys media_session
@@ -223,7 +263,7 @@ adb shell dumpsys media_session
 adb logcat -s SessionLifecycleService MediaSessionService MediaLibraryService FLAC_DEBUG
 
 # Confirm Android Auto can see sideloaded media apps only after developer setup
-adb shell am force-stop app.nogarbo.leflac
+adb shell am force-stop app.nogarbo.leflac.offline
 ```
 
 If the app does not appear, check Android Auto **Unknown sources**, reconnect
@@ -238,8 +278,10 @@ notifies subscribed nodes, but some OEM hosts cache artwork until navigation.
 - `LocalAudioLibrary` owns the shared MediaStore query and an observer-backed
   service cache; `LibraryViewModel` uses the same query without changing the
   original phone sort order.
-- `AndroidAutoLibrary` creates stable browse IDs, local resource artwork URIs,
-  content hints, search results, and playable queues.
+- `AndroidAutoLibrary` creates stable browse IDs, local artwork URIs,
+  content hints, search results and playable queues. `CarArtworkProvider`
+  serves only the two public PNG faceplates to bitmap-only readers. It is
+  independent of the signature-protected companion data provider.
 - `AudioService` remains the single playback owner and now hosts one
   `MediaLibrarySession`. ID-only and host-delivered voice-query requests are
   resolved before they reach ExoPlayer.

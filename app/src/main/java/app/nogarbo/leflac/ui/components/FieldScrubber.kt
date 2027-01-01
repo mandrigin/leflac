@@ -23,8 +23,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import app.nogarbo.leflac.ui.theme.GridLines
-import app.nogarbo.leflac.ui.theme.SafetyOrange
 
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
@@ -170,7 +168,7 @@ fun FieldScrubber(
             pointsToDraw.forEach { point ->
                 if (point.isDramatic) {
                     val markerX = width * point.relativePos
-                    // Make it TALL and VISIBLE (SafetyOrange)
+                    // Make it TALL and VISIBLE (FieldAccent)
                     // Full height of the canvas (24dp) + bit of bleed if we could, but clipped.
                     // Just fill the 24dp.
                     drawRect(

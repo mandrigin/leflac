@@ -1,10 +1,10 @@
 # LF-1 · AirPlay 2
 
-Install one APK. Both flavors use `app.nogarbo.leflac` and the same version
-code, so installing one over the other preserves the library and settings
-when signed with the same key. The offline APK has no network permissions,
-sender library or OUT button. The AirPlay APK adds Internet access for the
-local speaker and uses Media3's network wake mode while casting.
+Install **LF-1 AP** for the network output. It keeps the original package ID
+`app.nogarbo.leflac` and upgrades prior releases with the same signature.
+**LF-1 OFF** can stay installed alongside it without network permissions,
+the native sender or OUT. Both use the phone's [local music library](EDITIONS.md).
+AP uses Media3's network wake mode while casting.
 
 ## Listening
 

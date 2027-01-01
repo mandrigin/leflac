@@ -141,6 +141,6 @@ object MixSegmentStore {
             t = record.updatedAtEpochMs,
             p = record.isProvisional
         )
-        prefs(context).edit().putString(mediaId, gson.toJson(stored)).apply()
+        prefs(context).edit().stamp(mediaId).putString(mediaId, gson.toJson(stored)).apply()
     }
 }

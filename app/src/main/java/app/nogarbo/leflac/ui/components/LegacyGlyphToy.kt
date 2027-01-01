@@ -22,7 +22,7 @@ import app.nogarbo.leflac.service.SpectrumState
 import app.nogarbo.leflac.service.SpectralPhosphorEngine
 import app.nogarbo.leflac.service.BoxerEngine
 import app.nogarbo.leflac.service.SimpleBarsEngine
-import app.nogarbo.leflac.ui.theme.ChassisBeige
+import app.nogarbo.leflac.ui.theme.FieldChassis
 import androidx.compose.animation.core.*
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -146,7 +146,7 @@ fun GlyphCanvas(spectrum: SpectrumState, isPlaying: Boolean) {
                 
                 if (brightness > 0.01f) {
                     // Draw Dot
-                    val baseColor = app.nogarbo.leflac.ui.theme.SafetyOrange
+                    val baseColor = app.nogarbo.leflac.ui.theme.FieldAccent
                     val dotColor = baseColor.copy(alpha = brightness)
                     
                     drawCircle(
@@ -177,12 +177,12 @@ fun GlyphCanvas(spectrum: SpectrumState, isPlaying: Boolean) {
          Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
              androidx.compose.material3.Text(
                  text = "// SYSTEM PAUSED //",
-                 color = app.nogarbo.leflac.ui.theme.SafetyOrange.copy(alpha = if (blinkAlpha > 0.5f) 1f else 0.2f),
+                 color = app.nogarbo.leflac.ui.theme.FieldAccent.copy(alpha = if (blinkAlpha > 0.5f) 1f else 0.2f),
                  style = androidx.compose.material3.MaterialTheme.typography.bodyLarge,
                  fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
                  fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
                  modifier = Modifier
-                     .background(ChassisBeige.copy(alpha=0.8f))
+                     .background(FieldChassis.copy(alpha=0.8f))
                      .padding(horizontal = 8.dp, vertical = 4.dp)
              )
          }

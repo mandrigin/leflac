@@ -10,7 +10,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
-import app.nogarbo.leflac.ui.theme.ChassisBeige
+import app.nogarbo.leflac.ui.theme.FieldChassis
 import app.nogarbo.leflac.ui.theme.FieldTheme
 import app.nogarbo.leflac.ui.viewmodel.PlaybackViewModel
 import app.nogarbo.leflac.ui.components.GlyphToy
@@ -34,7 +34,7 @@ class GlyphToyActivity : ComponentActivity() {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(ChassisBeige)
+                        .background(FieldChassis)
                 ) {
                     GlyphToy(
                         spectrum = spectrum,

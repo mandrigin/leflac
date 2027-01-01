@@ -23,7 +23,7 @@ enum class AndroidAutoVisualScheme(val storedValue: String) {
 
         fun write(context: Context, scheme: AndroidAutoVisualScheme) {
             context.getSharedPreferences(PREFERENCES_FILE, Context.MODE_PRIVATE)
-                .edit()
+                .edit().stamp(KEY_ANDROID_AUTO_VISUAL_SCHEME)
                 .putString(KEY_ANDROID_AUTO_VISUAL_SCHEME, scheme.storedValue)
                 .apply()
         }

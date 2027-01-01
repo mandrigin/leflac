@@ -1,5 +1,6 @@
 package app.nogarbo.leflac.ui.viewmodel
 
+import app.nogarbo.leflac.data.stamp
 import android.app.Application
 import android.content.ComponentName
 import androidx.lifecycle.AndroidViewModel
@@ -724,10 +725,14 @@ class PlaybackViewModel(application: Application) : AndroidViewModel(application
         return megaPlaylist
     }
 
+    fun refreshRailSetting() {
+        _isShuffleEnabled.value = prefs.getBoolean("is_shuffle", false)
+    }
+
     fun setAutoMode(isRng: Boolean, libraryTracks: List<app.nogarbo.leflac.data.AudioTrack>) {
         if (_isShuffleEnabled.value == isRng) return
         _isShuffleEnabled.value = isRng
-        prefs.edit().putBoolean("is_shuffle", isRng).apply()
+        prefs.edit().stamp("is_shuffle").putBoolean("is_shuffle", isRng).apply()
         
         val currentTrackId = _currentMediaId.value
         val currentTrack = libraryTracks.find { it.uri.toString() == currentTrackId } ?: libraryTracks.firstOrNull() ?: return

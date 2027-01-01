@@ -182,7 +182,7 @@ fun GlitchText(
 
     // CRT raster shader: FIELD skin only — the pocket LCD has its own
     // analog story (ghosting, dither), a passive matrix doesn't tear.
-    val isLcdThemeEarly = MaterialTheme.colorScheme.background == app.nogarbo.leflac.ui.theme.LcdGreen
+    val isLcdThemeEarly = app.nogarbo.leflac.ui.skins.LocalFieldSkin.current.isLcd
     val crtShader = remember(isLcdThemeEarly) {
         if (!isLcdThemeEarly && android.os.Build.VERSION.SDK_INT >= 33)
             android.graphics.RuntimeShader(CRT_TEAR_SHADER)
@@ -230,7 +230,7 @@ fun GlitchText(
 
     // On the GameBoy LCD theme the shift layers become monochrome green
     // ghosting (slow LCD pixels) instead of CRT chromatic aberration.
-    val isLcdTheme = MaterialTheme.colorScheme.background == app.nogarbo.leflac.ui.theme.LcdGreen
+    val isLcdTheme = app.nogarbo.leflac.ui.skins.LocalFieldSkin.current.isLcd
     val shiftColorA = if (isLcdTheme) app.nogarbo.leflac.ui.theme.LcdInk.copy(alpha = 0.35f) else GlitchCyan.copy(alpha = 0.8f)
     val shiftColorB = if (isLcdTheme) app.nogarbo.leflac.ui.theme.LcdInk.copy(alpha = 0.25f) else GlitchMagenta.copy(alpha = 0.7f)
 

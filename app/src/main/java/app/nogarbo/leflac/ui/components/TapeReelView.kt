@@ -21,7 +21,6 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
 import app.nogarbo.leflac.ui.theme.DeepVoid
 import app.nogarbo.leflac.ui.theme.InkGrey
-import app.nogarbo.leflac.ui.theme.SafetyOrange
 import kotlin.math.abs
 import kotlin.math.atan2
 

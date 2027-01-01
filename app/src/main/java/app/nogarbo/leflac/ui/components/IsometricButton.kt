@@ -30,8 +30,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import app.nogarbo.leflac.ui.theme.ChassisBeige
-import app.nogarbo.leflac.ui.theme.SafetyOrange
+import app.nogarbo.leflac.ui.theme.FieldChassis
+import app.nogarbo.leflac.ui.theme.FieldAccent
 
 @androidx.compose.foundation.ExperimentalFoundationApi
 @Composable
@@ -44,8 +44,8 @@ fun IsometricButton(
     enabled: Boolean = true,
     modifier: Modifier = Modifier,
     size: Dp = 64.dp,
-    baseColor: Color = SafetyOrange,
-    contentColor: Color = ChassisBeige,
+    baseColor: Color = FieldAccent,
+    contentColor: Color = FieldChassis,
     bassLevel: Float = 0f,
     isOutline: Boolean = false,
     textStyle: androidx.compose.ui.text.TextStyle = androidx.compose.material3.MaterialTheme.typography.headlineMedium,

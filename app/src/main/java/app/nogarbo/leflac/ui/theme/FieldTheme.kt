@@ -15,38 +15,25 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import androidx.compose.runtime.Composable
 
-import androidx.compose.ui.platform.LocalView
-
-// Color Palette - Light Field Edition
-val ChassisBeige = Color(0xFFF3F0E6)
-val GridLines = Color(0xFFE0DED5)
-val InkGrey = Color(0xFF333333)
-val SafetyOrange = Color(0xFFFF4400)
-val MechGrey = Color(0xFFB0B0B0)
 val DeepVoid = Color(0xFF111111)
-
-// Aged GameBoy LCD palette (same hues as the generated artwork in PlaybackViewModel)
-val LcdGreen = Color(0xFF8B9B74)   // sun-faded LCD glass
-val LcdGreenDim = Color(0xFF7A8B60) // pixel grid shade
-val LcdInk = Color(0xFF1A2F1A)     // dark greenish-black pixels
 
 // Low-brightness theme: an old GameBoy LCD screen.
 val DarkFieldColorScheme = darkColorScheme(
     primary = LcdInk,
-    onPrimary = LcdGreen,
-    background = LcdGreen,
-    onBackground = LcdInk, // Dark green pixels on faded glass
-    surface = LcdGreen,
+    onPrimary = LcdGlass,
+    background = LcdGlass,
+    onBackground = LcdInk,
+    surface = LcdGlass,
     onSurface = LcdInk,
-    secondary = LcdGreenDim
+    secondary = LcdGlassDim
 )
 
 val FieldColorScheme = lightColorScheme(
-    primary = SafetyOrange,
+    primary = FieldAccent,
     onPrimary = Color.White,
-    background = ChassisBeige,
+    background = FieldChassis,
     onBackground = InkGrey,
-    surface = ChassisBeige,
+    surface = FieldChassis,
     onSurface = InkGrey,
     secondary = MechGrey
 )
@@ -54,7 +41,7 @@ val FieldColorScheme = lightColorScheme(
 // Typography - Placeholder for custom fonts (Segment7/Univers)
 // Using Monospace as fallback for now to maintain the "Technical" look
 // Text color is left unspecified so it resolves per color scheme
-// (InkGrey on beige in light mode, ChassisBeige on void in dark mode).
+// (InkGrey on beige in light mode, FieldChassis on void in dark mode).
 val FieldTypography = Typography(
     displayLarge = TextStyle(
         fontFamily = FontFamily.Monospace,
@@ -68,7 +55,7 @@ val FieldTypography = Typography(
         fontWeight = FontWeight.Medium,
         fontSize = 14.sp,
         letterSpacing = 2.sp, // Wide tracking
-        color = SafetyOrange
+        color = FieldAccent
     ),
     bodyLarge = TextStyle(
         fontFamily = FontFamily.Monospace,
@@ -102,7 +89,7 @@ fun FieldTheme(
             val window = (view.context as Activity).window
             window.statusBarColor = colorScheme.background.toArgb()
             window.navigationBarColor = colorScheme.background.toArgb()
-            // Both chassis beige and LCD green are light backgrounds: dark icons always.
+            // Both chassis and glass are light backgrounds: dark icons always.
             androidx.core.view.WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = true
         }
     }

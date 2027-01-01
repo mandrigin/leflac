@@ -2,13 +2,19 @@
 
 ## 1.5.0 — 2027-01-01 — AirPlay 2 and 16 KB page support
 
-- Choose the offline APK for local playback with no network permissions or
-  the AirPlay APK for **OUT** and encrypted lossless ALAC streaming.
-  Both include RUN from 1.4.3.
+- LF-1 OFF and LF-1 AP can live side by side. AP upgrades the original app.
+  OFF has its own package and no network permissions. Both include RUN.
+- The two editions share local music, saved queue, listening history, mix
+  positions, analysis and playback settings through a protected local link.
+- AP adds **OUT** and encrypted AirPlay 2 streaming with lossless ALAC.
+- OFF keeps the cream and orange finish. AP gets ice blue and cobalt, with
+  a woven HomePod graphic on connection to a recognised HomePod.
+- Android Auto opens with All songs, supports selection by URI or ID, and
+  advertises previous and next instead of interval skips. Car artwork is
+  served as PNG for legacy controllers.
 - Both builds now use 16 KB ELF alignment for 64-bit native code, including
   the spectrum analyser. A new APK check covers bundled libraries and ZIP offsets.
-- The non-debuggable release APKs retain the sideload certificate for upgrades
-  from 1.4.3 and the two AirPlay betas.
+- Both APKs use the existing sideload certificate and disable debugging.
 
 ## 1.5.0-beta2 — 2027-01-01 — AirPlay 2 on 1.4.3
 

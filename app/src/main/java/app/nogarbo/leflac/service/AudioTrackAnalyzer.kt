@@ -361,8 +361,9 @@ class AudioTrackAnalyzer(private val context: Context) {
     private fun loadFromCache(key: String): List<AnalysisFrame>? {
         try {
             val cacheFile = File(context.cacheDir, "analysis_$key.json.gz")
-            if (!cacheFile.exists()) return null
-            val json = java.util.zip.GZIPInputStream(cacheFile.inputStream()).bufferedReader().readText()
+            val stream = if (cacheFile.exists()) cacheFile.inputStream()
+                else app.nogarbo.leflac.data.DeckLink.analysis(context, key) ?: return null
+            val json = stream.use { java.util.zip.GZIPInputStream(it).bufferedReader().readText() }
             val type = object : TypeToken<List<AnalysisFrame>>() {}.type
             return Gson().fromJson(json, type)
         } catch (e: Exception) {

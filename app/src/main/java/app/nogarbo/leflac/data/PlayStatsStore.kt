@@ -49,7 +49,7 @@ object PlayStatsStore {
     }
 
     private fun put(context: Context, uriKey: String, stats: Stats) {
-        prefs(context).edit().putString(uriKey, gson.toJson(stats)).apply()
+        prefs(context).edit().stamp(uriKey).putString(uriKey, gson.toJson(stats)).apply()
     }
 
     fun recordPlay(context: Context, uriKey: String, now: Long = System.currentTimeMillis()) {
@@ -125,10 +125,10 @@ object PlayStatsStore {
         for ((key, value) in legacy.all) {
             val count = value as? Int ?: continue
             if (count <= 0 || !byUri.containsKey(key)) continue
-            if (p.contains(key)) continue
+            if (p.contains(key) || p.hasDeckRevision(key)) continue
             val migrated = Stats(p = count, t = now - (HALF_LIFE_DAYS * DAY_MS / 3).toLong(),
                                  k = byUri[key]?.let { stableKey(it) })
-            editor.putString(key, gson.toJson(migrated))
+            editor.stamp(key).putString(key, gson.toJson(migrated))
         }
         editor.apply()
 
@@ -147,10 +147,10 @@ object PlayStatsStore {
                 if (moved != null) {
                     val newKey = moved.uri.toString()
                     if (!p.contains(newKey)) {
-                        editor2.putString(newKey, json)
+                        editor2.stamp(newKey).putString(newKey, json)
                         android.util.Log.i("FLAC_STATS", "Re-keyed stats ${stats.k} -> $newKey")
                     }
-                    editor2.remove(uriKey)
+                    editor2.stamp(uriKey).remove(uriKey)
                 }
             }
         }

@@ -26,8 +26,8 @@ Auto, inspect the queue and see which parts of a mix you play most often.
 **No accounts, telemetry, analytics, tracking, ads or cloud.** Library files,
 analysis, preferences and listening history stay on the phone.
 
-- **Offline** is the default Makefile build. It has no network permissions.
-- **AirPlay** adds an **OUT** button to the LF-1 strip. Tap it to discover
+- **LF-1 OFF** is the default Makefile build. It has no network permissions.
+- **LF-1 AP** adds an **OUT** button to the LF-1 strip. Tap it to discover
   speakers on your Wi-Fi and select one for playback. It sends only LE FLAC
   audio. See [AirPlay setup, limits and field checks](docs/AIRPLAY.md).
 
@@ -234,7 +234,7 @@ faceplate itself remains on its independent `SKIN` setting.
 For the first Honda e test, install and open LE FLAC once, grant **Music and
 audio**, then connect while parked using the Android Auto data USB port and
 a certified data cable. Sideloaded builds require Android Auto developer mode
-and **Unknown sources**; also enable **LE FLAC** under Customize launcher, then
+and **Unknown sources**. Enable **LF-1 OFF** or **LF-1 AP** under Customize launcher, then
 disconnect and reconnect. Open LE FLAC from the app drawer/media-source picker,
 not from the generic active-media card. The complete live-car checklist is
 in [`docs/ANDROID_AUTO.md`](docs/ANDROID_AUTO.md).
@@ -254,9 +254,14 @@ make build FLAVOR=airplay   # opt-in APK
 scripts/push_music.sh DIR   # push a folder of music to the device
 ```
 
-Choose one of the [latest GitHub release APKs](https://github.com/mandrigin/leflac/releases/latest).
-Both flavors share the same app ID. Version 1.5.0 uses non-debuggable
-release builds with the existing sideload certificate for in-place upgrades.
+Install either or both [release APKs](https://github.com/mandrigin/leflac/releases/latest).
+**LF-1 AP** keeps `app.nogarbo.leflac` and upgrades the original player, including
+the AirPlay betas. **LF-1 OFF** installs separately as `app.nogarbo.leflac.offline`.
+On 1.4.x, installing AP adds network permission. For a completely offline
+installation use OFF alone. Read [how local handoff works](docs/EDITIONS.md)
+before removing a previous installation.
+
+Version 1.5.0 ships non-debuggable builds with the existing sideload certificate.
 A local build signed with a different key cannot update a published APK.
 
 For a local sideload build, install the prerequisites above and use

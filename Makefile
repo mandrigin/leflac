@@ -1,7 +1,7 @@
 # LE FLAC (LF-1) Makefile
 
 PACKAGE_NAME = app.nogarbo.leflac
-MAIN_ACTIVITY = .MainActivity
+MAIN_ACTIVITY = app.nogarbo.leflac.MainActivity
 
 GRADLE_CMD := ./gradlew
 FLAVOR ?= offline
@@ -9,6 +9,7 @@ APK = app/build/outputs/apk/$(FLAVOR)/debug/app-$(FLAVOR)-debug.apk
 ifeq ($(FLAVOR),airplay)
 ASSEMBLE = assembleAirplayDebug
 else
+PACKAGE_NAME = app.nogarbo.leflac.offline
 ASSEMBLE = assembleOfflineDebug
 endif
 

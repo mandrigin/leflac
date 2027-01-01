@@ -44,7 +44,7 @@ object TrackProfileStore {
 
     fun put(context: Context, uriKey: String, p: Profile) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit().putString(uriKey, gson.toJson(p)).apply()
+            .edit().stamp(uriKey).putString(uriKey, gson.toJson(p)).apply()
         _revision.update { it + 1L }
     }
 

@@ -46,6 +46,12 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         _currentFolder.value = null
     }
 
+    fun refreshHotTracks() {
+        viewModelScope.launch(Dispatchers.IO) {
+            _hotTrackIds.value = app.nogarbo.leflac.data.PlayStatsStore.hotTrackIds(getApplication(), _tracks.value)
+        }
+    }
+
     fun scanLibrary() {
         _scanComplete.value = false
         viewModelScope.launch {

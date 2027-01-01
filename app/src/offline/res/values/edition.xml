@@ -1,0 +1,8 @@
+<resources>
+    <string name="app_name">LF-1 OFF</string>
+    <string name="toy_name">LF-1 OFF</string>
+    <string name="android_auto_name">LF-1 OFF for Android Auto</string>
+    <string name="android_auto_permission_required">Open LF-1 OFF on your phone and allow Music and audio.</string>
+    <color name="launcher_face">#E5DDC8</color>
+    <color name="launcher_stripe">#FF5300</color>
+</resources>

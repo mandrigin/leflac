@@ -13,3 +13,6 @@ internal class OutputRouter(context: Context, player: () -> ExoPlayer) {
 
 @Composable
 internal fun OutputSelector() = Unit
+
+@Composable
+internal fun OutputWatermark(modifier: androidx.compose.ui.Modifier, local: @Composable () -> Unit) = local()

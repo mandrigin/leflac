@@ -30,10 +30,13 @@ android {
     productFlavors {
         create("offline") {
             dimension = "output"
+            applicationIdSuffix = ".offline"
+            manifestPlaceholders["peerId"] = "app.nogarbo.leflac"
             externalNativeBuild.cmake.arguments += "-DLE_AIRPLAY=OFF"
         }
         create("airplay") {
             dimension = "output"
+            manifestPlaceholders["peerId"] = "app.nogarbo.leflac.offline"
             externalNativeBuild.cmake.arguments += "-DLE_AIRPLAY=ON"
         }
     }
